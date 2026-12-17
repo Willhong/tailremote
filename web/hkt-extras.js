@@ -42,6 +42,9 @@ const STRINGS = {
     windowExit: '창 보기 끝내기',
     gameEdit: '편집',
     gameDone: '완료',
+    gameUndo: '되돌리기',
+    gameEditHint: '끌어서 위치를 바꾸고, −를 눌러 뺍니다',
+    gameMove: '끌어서 위치 변경',
     gameAdd: '버튼 추가',
     gameRemove: '빼기',
     gamePickTitle: '게임 모드 버튼',
@@ -125,6 +128,9 @@ const STRINGS = {
     windowExit: 'Stop window view',
     gameEdit: 'Edit',
     gameDone: 'Done',
+    gameUndo: 'Undo',
+    gameEditHint: 'Drag to move, tap − to remove',
+    gameMove: 'drag to move',
     gameAdd: 'Add button',
     gameRemove: 'Remove',
     gamePickTitle: 'Game mode buttons',
@@ -713,6 +719,35 @@ export function keyLabel(code) {
   if (/^Key[A-Z]$/.test(code)) return code.slice(3);
   if (/^Digit\d$/.test(code)) return code.slice(5);
   return code;
+}
+// Moves `code` to index `to` (clamped); other keys keep their order.
+export function moveGameKey(keys, code, to) {
+  if (!Array.isArray(keys) || !keys.includes(code)) return keys;
+  const rest = keys.filter((k) => k !== code);
+  rest.splice(Math.max(0, Math.min(rest.length, to)), 0, code);
+  return rest;
+}
+// Undo history of whole layouts. push() ignores a layout equal to the last
+// one; pop() skips layouts equal to `current` so undo always changes something.
+export function createUndoStack(max = 50) {
+  const items = [];
+  return {
+    push(keys) {
+      if (!Array.isArray(keys) || items.at(-1)?.join() === keys.join()) return;
+      items.push([...keys]);
+      if (items.length > max) items.shift();
+    },
+    pop(current = []) {
+      while (items.length) {
+        const keys = items.pop();
+        if (keys.join() !== current.join()) return keys;
+      }
+      return null;
+    },
+    get size() {
+      return items.length;
+    },
+  };
 }
 export function normalizeGameKeys(keys) {
   if (!Array.isArray(keys)) return null;
@@ -1497,13 +1532,16 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   }
   const closePad = el('button', { type: 'button', class: 'hktPadClose', 'aria-label': tr('moveClose'), text: '×' });
   const editPad = el('button', { type: 'button', class: 'hktPadEdit', 'aria-pressed': 'false', text: tr('gameEdit') });
-  const padTools = el('div', { class: 'hktPadTools' }, [editPad, closePad]);
+  const undoPad = el('button', { type: 'button', class: 'hktPadUndo', 'aria-label': tr('gameUndo') }, [el('span', { 'aria-hidden': 'true', text: '↶' }), el('span', { text: tr('gameUndo') })]);
+  undoPad.hidden = true;
+  const padTools = el('div', { class: 'hktPadTools' }, [undoPad, editPad, closePad]);
   const padNote = el('div', { class: 'hktPadNote', role: 'status' });
   pad.append(actions, padTools, padNote, cross);
   viewer.append(pad);
 
   const layoutSync = createLayoutSync();
-  const game = { keys: layoutSync.cached(), shared: null, editing: false };
+  const game = { keys: layoutSync.cached(), shared: null, editing: false, dragging: false, pending: null };
+  const undo = createUndoStack();
   const picker = el('div', { id: 'hktKeyPicker', role: 'dialog', 'aria-label': tr('gamePickTitle') });
   picker.hidden = true;
   viewer.append(picker);
@@ -1515,8 +1553,8 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
       b.append(el('span', { class: 'hktPadLabel', text: keyLabel(code) }));
       if (game.editing) {
         b.append(el('span', { class: 'hktPadRemove', 'aria-hidden': 'true', text: '−' }));
-        b.setAttribute('aria-label', keyLabel(code) + ' ' + tr('gameRemove'));
-        b.addEventListener('click', () => removeKey(code));
+        b.setAttribute('aria-label', keyLabel(code) + ', ' + tr('gameMove'));
+        bindSort(b, code);
       } else {
         bindHold(b, code);
       }
@@ -1528,25 +1566,97 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
       nodes.push(add);
     }
     actions.replaceChildren(...nodes);
-    padNote.textContent = game.editing ? tr(game.shared === false ? 'gameLocal' : 'gameShared') : '';
+    padNote.textContent = game.editing ? tr('gameEditHint') + ' · ' + tr(game.shared === false ? 'gameLocal' : 'gameShared') : '';
     padNote.classList.toggle('warn', game.editing && game.shared === false);
+    undoPad.hidden = !game.editing;
+    undoPad.disabled = undo.size === 0;
     if (!picker.hidden) renderPicker();
   }
-  function applyLayout({ keys, shared }) {
+  // Edit mode: drag a button onto another one to swap places; a tap on its
+  // − badge removes it. The order is saved to the shared store on release.
+  function bindSort(b, code) {
+    b.addEventListener('pointerdown', (e) => {
+      if (e.button > 0 || game.dragging) return;
+      e.preventDefault();
+      const onRemove = Boolean(e.target.closest?.('.hktPadRemove'));
+      const start = { x: e.clientX, y: e.clientY };
+      const r0 = b.getBoundingClientRect();
+      const grab = { x: e.clientX - r0.left, y: e.clientY - r0.top };
+      let moved = false;
+      // Moving the button in the DOM drops pointer capture, so follow the
+      // pointer on the window instead.
+      const id = e.pointerId;
+      const follow = (ev) => {
+        if (ev.pointerId !== id) return;
+        if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 8) return;
+        if (!moved) {
+          moved = true;
+          game.dragging = true;
+          b.classList.add('dragging');
+        }
+        const nodes = [...actions.querySelectorAll('.hktPadAction')];
+        const over = nodes.find((n) => {
+          if (n === b) return false;
+          const r = n.getBoundingClientRect();
+          return ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
+        });
+        if (over) {
+          if (nodes.indexOf(over) > nodes.indexOf(b)) over.after(b);
+          else over.before(b);
+        }
+        b.style.transform = '';
+        const r = b.getBoundingClientRect();
+        b.style.transform = `translate(${ev.clientX - grab.x - r.left}px, ${ev.clientY - grab.y - r.top}px) scale(1.08)`;
+      };
+      const finish = (ev) => {
+        if (ev.pointerId !== id) return;
+        window.removeEventListener('pointermove', follow, true);
+        window.removeEventListener('pointerup', finish, true);
+        window.removeEventListener('pointercancel', finish, true);
+        b.classList.remove('dragging');
+        b.style.transform = '';
+        game.dragging = false;
+        if (!moved) {
+          if (onRemove && ev.type === 'pointerup') removeKey(code);
+          return;
+        }
+        const order = [...actions.querySelectorAll('.hktPadAction')].map((n) => n.getAttribute('data-code'));
+        const to = order.indexOf(code);
+        if (order.join() !== game.keys.join()) changeGameKeys((keys) => moveGameKey(keys, code, to), true);
+        else if (game.pending) applyLayout(game.pending);
+      };
+      window.addEventListener('pointermove', follow, true);
+      window.addEventListener('pointerup', finish, true);
+      window.addEventListener('pointercancel', finish, true);
+    });
+  }
+  function applyLayout(layout) {
+    const { keys, shared } = layout;
+    if (game.dragging) {
+      game.pending = layout;
+      return;
+    }
+    game.pending = null;
     game.shared = shared;
     if (keys.join() !== game.keys.join() || game.editing) {
       game.keys = keys;
       renderActions();
     }
   }
-  async function changeGameKeys(change) {
+  async function changeGameKeys(change, record = false) {
+    if (record) undo.push(game.keys);
     game.keys = normalizeGameKeys(change(game.keys)) || [];
     renderActions();
     applyLayout(await layoutSync.update(change));
     renderActions();
   }
-  const removeKey = (code) => changeGameKeys((keys) => keys.filter((k) => k !== code));
-  const addKey = (code) => changeGameKeys((keys) => (keys.includes(code) ? keys : [...keys, code]));
+  const removeKey = (code) => changeGameKeys((keys) => keys.filter((k) => k !== code), true);
+  const addKey = (code) => changeGameKeys((keys) => (keys.includes(code) ? keys : [...keys, code]), true);
+  undoPad.addEventListener('click', () => {
+    const keys = undo.pop(game.keys);
+    if (keys) changeGameKeys(() => keys);
+    else renderActions();
+  });
   let pickFor = null; // joystick input id while the picker maps a joystick button
   function renderPicker() {
     if (pickFor) return renderJoyPicker();

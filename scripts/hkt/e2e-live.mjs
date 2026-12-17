@@ -224,12 +224,47 @@ if (storeUrl) {
   const otherKeys = await page2.evaluate(() => [...document.querySelectorAll('#hktMovePad .hktPadAction')].map((b) => b.dataset.code));
   check('another device shows the same game buttons', otherKeys.join() === stored.join(), otherKeys.join());
   await other.close();
+  const domOrder = () => page.evaluate(() => [...document.querySelectorAll('#hktMovePad .hktPadAction')].map((b) => b.dataset.code));
+  const tapRemove = async (code) => {
+    const p = await center(`#hktMovePad .hktPadAction[data-code="${code}"] .hktPadRemove`);
+    await page.touchscreen.tap(p.x, p.y);
+    await sleep(700);
+  };
   if (!already) {
-    await page.tap('#hktMovePad .hktPadAction[data-code="KeyZ"]');
-    await sleep(600);
+    const withZ = await readStore();
+    // Drag Z onto the first button: Z takes the first place.
+    const from = await center('#hktMovePad .hktPadAction[data-code="KeyZ"]');
+    const to = await center('#hktMovePad .hktPadAction');
+    await touch('touchStart', [{ x: from.x, y: from.y, id: 7 }]);
+    for (let i = 1; i <= 12; i++) {
+      await touch('touchMove', [{ x: from.x + ((to.x - from.x) * i) / 12, y: from.y + ((to.y - from.y) * i) / 12, id: 7 }]);
+      await sleep(16);
+      if (i === 8) await shot('2b-dragging');
+    }
+    await touch('touchEnd', []);
+    await sleep(800);
+    const moved = await readStore();
+    check('dragging Z onto the first button moves it first (screen and shared store)', (await domOrder())[0] === 'KeyZ' && moved?.[0] === 'KeyZ' && moved.length === withZ.length, JSON.stringify(moved));
+    await shot('2b-moved');
+    const zc = await center('#hktMovePad .hktPadAction[data-code="KeyZ"] .hktPadLabel');
+    await page.touchscreen.tap(zc.x, zc.y);
+    await sleep(500);
+    check('tapping a button body in edit mode does not remove it', (await readStore())?.includes('KeyZ'));
+    check('undo button is enabled after a change', await page.isEnabled('#hktMovePad .hktPadUndo'));
+    await page.tap('#hktMovePad .hktPadUndo');
+    await sleep(700);
+    const undone = await readStore();
+    check('undo puts Z back in its old place', undone?.join() === withZ.join() && (await domOrder()).join() === withZ.join(), JSON.stringify(undone));
+    await tapRemove('KeyZ');
+    const removed = await readStore();
+    check('tapping − removes Z from the shared layout', !removed?.includes('KeyZ'), JSON.stringify(removed));
+    await page.tap('#hktMovePad .hktPadUndo');
+    await sleep(700);
+    check('undo brings the removed Z back', (await readStore())?.join() === withZ.join());
+    await tapRemove('KeyZ');
   }
   const restored = await readStore();
-  check('removing Z takes it out of the shared layout', already || !restored?.includes('KeyZ'), JSON.stringify(restored));
+  check('removing Z takes it out of the shared layout (original restored)', already || (!restored?.includes('KeyZ') && restored?.join() === (original || []).join()), JSON.stringify(restored));
   await page.tap('#hktMovePad .hktPadEdit');
   await sleep(150);
   await page.tap('#hktMovePad .hktPadClose');

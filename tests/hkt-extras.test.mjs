@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInputHarness } from './input-harness.mjs';
-import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect, cropInset, normalizePadMap, padInputLabel, readPadInputs, createPadDriver, DEFAULT_PAD_MAP, stickVector, scrollVector, createWheelPacer } from '../web/hkt-extras.js';
+import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect, cropInset, normalizePadMap, padInputLabel, readPadInputs, createPadDriver, DEFAULT_PAD_MAP, stickVector, scrollVector, createWheelPacer, moveGameKey, createUndoStack } from '../web/hkt-extras.js';
 
 test('joinJamo assembles loose compatibility jamo and keeps other text', () => {
   assert.equal(joinJamo('ㅎㅏㄴㄱㅡㄹ'), '한글');
@@ -728,4 +728,29 @@ test('layout sync: joystick map falls back to this device when the store is down
   const result = await sync.updatePad(() => ({ b0: 'Space' }));
   assert.deepEqual(result, { pad: { b0: 'Space' }, shared: false });
   assert.deepEqual((await sync.pullPad()).pad, { b0: 'Space' });
+});
+
+test('moveGameKey moves one key and keeps the rest in order', () => {
+  const keys = ['AltLeft', 'KeyN', 'KeyI', 'KeyK'];
+  assert.deepEqual(moveGameKey(keys, 'KeyK', 0), ['KeyK', 'AltLeft', 'KeyN', 'KeyI']);
+  assert.deepEqual(moveGameKey(keys, 'AltLeft', 2), ['KeyN', 'KeyI', 'AltLeft', 'KeyK']);
+  assert.deepEqual(moveGameKey(keys, 'KeyN', 99), ['AltLeft', 'KeyI', 'KeyK', 'KeyN'], 'clamped to the end');
+  assert.deepEqual(moveGameKey(keys, 'KeyZ', 0), keys, 'unknown key: unchanged');
+  assert.deepEqual(keys, ['AltLeft', 'KeyN', 'KeyI', 'KeyK'], 'input not mutated');
+});
+
+test('undo stack returns earlier layouts, skipping ones equal to the current', () => {
+  const u = createUndoStack(3);
+  assert.equal(u.pop(['A']), null);
+  u.push(['A']);
+  u.push(['A']);
+  assert.equal(u.size, 1, 'same layout twice is one step');
+  u.push(['A', 'B']);
+  u.push(['B', 'A']);
+  assert.deepEqual(u.pop(['B', 'A', 'C']), ['B', 'A']);
+  assert.deepEqual(u.pop(['A', 'B']), ['A'], 'a step equal to the current layout is skipped');
+  assert.equal(u.size, 0);
+  for (const k of ['1', '2', '3', '4']) u.push([k]);
+  assert.equal(u.size, 3, 'keeps at most max steps');
+  assert.deepEqual(u.pop([]), ['4']);
 });
