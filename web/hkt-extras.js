@@ -18,6 +18,14 @@ const STRINGS = {
     speedSub: '터치패드로 움직일 때의 속도',
     gameHangul: '게임용 한글 입력',
     gameHangulSub: '한글을 붙여넣기로 보냅니다. 연달아 보내면 다음 붙여넣기까지 약 2.4초 기다립니다',
+    gameAuto: '자동',
+    gameOn: '항상',
+    gameOff: '끄기',
+    gameAutoSub: '메이플스토리가 앞에 있을 때만 한글을 붙여넣기로 보냅니다. 연달아 보내면 약 2.4초 간격이 생깁니다',
+    gameOnSub: '모든 앱에서 한글을 붙여넣기로 보냅니다. 연달아 보내면 약 2.4초 간격이 생깁니다',
+    gameOffSub: '한글을 일반 키 입력으로 보냅니다. 메이플스토리에서는 a로 찍힙니다',
+    frontNow: '지금 앞 화면',
+    frontUnknown: '이 링크에서는 앞 화면을 알 수 없어 자동이 꺼짐과 같습니다. Mac은 :7444 링크를 쓰세요',
     move: '이동키',
     moveClose: '이동키 닫기',
     sentence: '문장',
@@ -39,6 +47,14 @@ const STRINGS = {
     speedSub: 'Trackpad cursor speed',
     gameHangul: 'Game Hangul input',
     gameHangulSub: 'Send Hangul as a paste. Back-to-back pastes wait about 2.4 s',
+    gameAuto: 'Auto',
+    gameOn: 'Always',
+    gameOff: 'Off',
+    gameAutoSub: 'Paste Hangul only while MapleStory is in front. Back-to-back pastes wait about 2.4 s',
+    gameOnSub: 'Paste Hangul in every app. Back-to-back pastes wait about 2.4 s',
+    gameOffSub: 'Type Hangul as key events. MapleStory shows them as "a"',
+    frontNow: 'Front app now',
+    frontUnknown: 'This link cannot see the front app, so Auto acts as Off. On a Mac use the :7444 link',
     move: 'Move keys',
     moveClose: 'Close move keys',
     sentence: 'Sentence',
@@ -345,11 +361,11 @@ function loadSettings(hostKey) {
     return {
       viewOnly: Boolean(raw.viewOnly),
       speed: Number.isFinite(raw.speed) ? Math.min(3, Math.max(0.4, raw.speed)) : 1,
-      gameHangul: Boolean(raw.gameHangul),
+      gameHangul: raw.gameHangul === true || raw.gameHangul === 'on' ? 'on' : raw.gameHangul === 'off' ? 'off' : 'auto',
       typing: raw.typing === 'sentence' ? 'sentence' : 'live',
     };
   } catch {
-    return { viewOnly: false, speed: 1, gameHangul: false, typing: 'live' };
+    return { viewOnly: false, speed: 1, gameHangul: 'auto', typing: 'live' };
   }
 }
 
@@ -376,13 +392,14 @@ const ARROWS = [
   ['ArrowDown', '▼'],
   ['ArrowRight', '▶'],
 ];
+const GAME_APP_RE = /maplestory|메이플/i;
 const HOLD_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'AltLeft']);
 
 export function installHktExtras({ input, getHost, touchViewer, toolbar, restoreStageFocus }) {
   const viewer = document.getElementById('viewer') || document.body;
   const hostKey = () => getHost?.()?.name || 'default';
   let settingsKey = null;
-  let settings = { viewOnly: false, speed: 1, gameHangul: false, typing: 'live' };
+  let settings = { viewOnly: false, speed: 1, gameHangul: 'auto', typing: 'live' };
   const current = () => {
     const key = hostKey();
     if (key !== settingsKey) {
@@ -409,7 +426,39 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     },
   });
   input.onReleaseAll(() => held.releaseAll());
-  input.setTextSender(createTextRouter({ input, getHost, isEnabled: () => current().gameHangul }));
+  // Front app watcher: the macOS side door (:7444) answers /hkt/front with
+  // the frontmost app. Other links return 404, which turns Auto off.
+  const front = { app: '', supported: null, timer: null };
+  async function refreshFront() {
+    if (front.supported === false) return;
+    try {
+      const res = await fetch('/hkt/front', { cache: 'no-store' });
+      if (!res.ok) {
+        front.supported = false;
+        return;
+      }
+      front.app = String((await res.json()).app || '');
+      front.supported = true;
+    } catch {}
+  }
+  const frontIsGame = () => GAME_APP_RE.test(front.app);
+  function watchFront(active) {
+    clearInterval(front.timer);
+    front.timer = null;
+    if (!active || current().gameHangul !== 'auto') return;
+    refreshFront();
+    front.timer = setInterval(refreshFront, 1000);
+  }
+  const pasteHangul = () => {
+    const mode = current().gameHangul;
+    return mode === 'on' || (mode === 'auto' && frontIsGame());
+  };
+  input.setTextSender(createTextRouter({ input, getHost, isEnabled: pasteHangul }));
+  const softKeyboard = document.getElementById('softKeyboard');
+  softKeyboard?.addEventListener('focus', () => watchFront(true));
+  softKeyboard?.addEventListener('blur', () => {
+    if (document.activeElement !== field) watchFront(false);
+  });
 
   function bindHold(button, code) {
     button.dataset.hktHold = code;
@@ -484,7 +533,29 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
         ]),
       );
     }
-    rows.push(toggleRow(tr('gameHangul'), tr('gameHangulSub'), s.gameHangul, (on) => update({ gameHangul: on })));
+    const gameSub = el('span', { class: 'hktRowSub' });
+    const paintGame = () => {
+      const mode = current().gameHangul;
+      let text = tr(mode === 'on' ? 'gameOnSub' : mode === 'off' ? 'gameOffSub' : 'gameAutoSub');
+      if (mode === 'auto') text += front.supported === false ? '. ' + tr('frontUnknown') : front.app ? ` (${tr('frontNow')}: ${front.app})` : '';
+      gameSub.textContent = text;
+      for (const b of gameModes.children) b.setAttribute('aria-pressed', String(b.getAttribute('data-game') === mode));
+    };
+    const gameModes = el('div', { class: 'hktSegmented', role: 'group', 'aria-label': tr('gameHangul') });
+    for (const [mode, label] of [['auto', tr('gameAuto')], ['on', tr('gameOn')], ['off', tr('gameOff')]]) {
+      const b = el('button', { type: 'button', 'data-game': mode, text: label });
+      b.addEventListener('click', () => {
+        update({ gameHangul: mode });
+        paintGame();
+      });
+      gameModes.append(b);
+    }
+    rows.push(el('div', { class: 'hktRow hktGame' }, [
+      el('span', { class: 'hktRowText' }, [el('span', { class: 'hktRowTitle', text: tr('gameHangul') }), gameSub]),
+      gameModes,
+    ]));
+    paintGame();
+    refreshFront().then(paintGame);
     sheet.replaceChildren(...rows);
   }
 
@@ -688,6 +759,10 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     }
   });
   field.addEventListener('keyup', (e) => e.stopPropagation());
+  field.addEventListener('focus', () => watchFront(true));
+  field.addEventListener('blur', () => {
+    if (document.activeElement !== softKeyboard) watchFront(false);
+  });
 
   // --- Soft-keyboard bar: hold arrows/Alt, add navigation keys -------------
   function decorateKeyBar(bar) {

@@ -158,7 +158,14 @@ await sleep(150);
 const homeFrames = keyFrames(await frames()).map((k) => k.a + ':' + k.c);
 check('Home key sends a tap', homeFrames.join(' ') === 'down:Home up:Home', homeFrames.join(' '));
 
-log('[4/8] text box: live (한 글자씩) then sentence');
+log('[4/8] text box: live (한 글자씩) then sentence, game paste off');
+const setGame = (mode) => page.evaluate((m) => {
+  const btn = document.getElementById('hktControlsButton');
+  btn.click();
+  document.querySelector(`#hktSheet [data-game="${m}"]`).click();
+  btn.click();
+}, mode);
+await setGame('off');
 await page.tap('#keyBar .hktSentenceKey');
 await sleep(300);
 check('text box opens in live mode', await page.isVisible('#hktComposer textarea') && (await page.getAttribute('#hktComposer [data-mode="live"]', 'aria-pressed')) === 'true');
@@ -206,14 +213,29 @@ await sleep(200);
 const sentence = (await frames()).filter((f) => f.type === 'text').map((f) => f.text);
 check('sentence assembles jamo and sends once', sentence.join('|') === '한글 abc', sentence.join('|'));
 
-log('[5/8] settings: game Hangul paste');
+log('[5/8] settings: game Hangul paste (auto, then always)');
+const frontApp = await page.evaluate(() => fetch('/hkt/front').then((r) => (r.ok ? r.json() : { app: null })).then((d) => d.app));
+log('  front app', frontApp);
+await setGame('auto');
+await frames();
+await page.fill('#hktComposer textarea', '가나');
+await page.evaluate(() => document.querySelector('#hktComposer .hktComposerSend').click());
+await sleep(1200);
+const autoFrames = await frames();
+if (/maplestory|메이플/i.test(frontApp || '')) {
+  const autoKeys = keyFrames(autoFrames).map((k) => k.a + ':' + k.c).join(' ');
+  check('auto: MapleStory in front -> Hangul pasted without any setting', clipboardPosts.at(-1)?.text === '가나' && autoKeys === `down:${pasteMod} down:KeyV up:KeyV up:${pasteMod}`, `${JSON.stringify(clipboardPosts)} ${autoKeys}`);
+} else {
+  const typed = autoFrames.filter((f) => f.type === 'text').map((f) => f.text).join('|');
+  check(`auto: front app ${frontApp ?? 'unknown'} -> Hangul typed normally`, typed === '가나' && clipboardPosts.length === 0, typed);
+}
+const postsBefore = clipboardPosts.length;
 await page.evaluate(() => document.getElementById('hktControlsButton').click());
 await sleep(200);
 check('settings sheet opens', await page.isVisible('#hktSheet'));
-await page.evaluate(() => {
-  const boxes = document.querySelectorAll('#hktSheet input[type="checkbox"]');
-  boxes[1].click();
-});
+const gameText = await page.textContent('#hktSheet .hktGame .hktRowSub');
+log('  game row:', gameText);
+await page.evaluate(() => document.querySelector('#hktSheet [data-game="on"]').click());
 await sleep(100);
 await shot('5-settings');
 await page.evaluate(() => document.getElementById('hktControlsButton').click());
@@ -224,7 +246,7 @@ await page.evaluate(() => document.querySelector('#hktComposer .hktComposerSend'
 await sleep(1200);
 const pasteFrames = await frames();
 const pasteKeys = keyFrames(pasteFrames).map((k) => k.a + ':' + k.c);
-check('Hangul goes to remote clipboard', clipboardPosts.length === 1 && clipboardPosts[0].text === '안녕', JSON.stringify(clipboardPosts));
+check('always: Hangul goes to remote clipboard', clipboardPosts.length === postsBefore + 1 && clipboardPosts.at(-1).text === '안녕', JSON.stringify(clipboardPosts));
 check(`then the paste chord for a ${hostPlatform} host`, pasteKeys.join(' ') === `down:${pasteMod} down:KeyV up:KeyV up:${pasteMod}`, pasteKeys.join(' '));
 const rest = pasteFrames.filter((f) => f.type === 'text').map((f) => f.text);
 check('non-Hangul part is typed after the paste', rest.join('|') === ' hi', rest.join('|'));

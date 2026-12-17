@@ -14,7 +14,7 @@ This fork of [LewisOrton/tailremote](https://github.com/LewisOrton/tailremote) a
 | Text box: 문장 (Sentence) | Text box → 문장 | Type and edit a whole sentence, then press Send to send it once. Loose Hangul jamo (ㅎㅏㄴ) from some Android keyboards are joined into syllables. Up to 2,048 characters. The chosen mode is remembered per host. |
 | View only | Toolbar → Controls | Drops all mouse, keyboard, wheel and text input from this viewer. A red badge shows while it is on. |
 | Pointer speed | Toolbar → Controls (touch) | Multiplies trackpad cursor speed from ×0.4 to ×3. |
-| Game Hangul input | Toolbar → Controls | Sends Hangul by putting it on the remote clipboard and pressing ⌘V (macOS host) or Ctrl+V. Back-to-back pastes wait about 2.4 s, so a game does not re-read the previous clipboard. Text typed during the wait joins the waiting paste. |
+| Game Hangul input | Toolbar → Controls: Auto (default), Always, Off | Sends Hangul by putting it on the remote clipboard and pressing ⌘V (macOS host) or Ctrl+V. **Auto** pastes only while MapleStory is the frontmost app. The macOS side door answers `GET /hkt/front` with the front app name from `lsappinfo`, and the viewer polls it every second while a keyboard or the text box is open. On links without `/hkt/front` (the official :7443, the Windows host), Auto acts as Off. Back-to-back pastes wait about 2.4 s, so a game does not re-read the previous clipboard. Text typed during the wait joins the waiting paste. The remote clipboard keeps the last pasted text. |
 
 The settings are stored per host in the browser's localStorage under `tailremote.hkt.<host name>`.
 

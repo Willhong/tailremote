@@ -11,6 +11,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
 
 const publicHost = process.env.TR_PUBLIC_HOST;
 const webDir = process.env.WEB_DIR;
@@ -25,8 +26,39 @@ const hostAuthority = `${publicHost}:${servePort}`;
 const hostOrigin = `https://${hostAuthority}`;
 const OVERRIDES = { '/app.js': 'text/javascript', '/style.css': 'text/css' };
 
+// Name of the frontmost app, so the viewer can switch Hangul to clipboard
+// paste only while a game such as MapleStory is in front. Cached briefly.
+let front = { app: '', at: 0, pending: null };
+function frontApp() {
+  if (Date.now() - front.at < 400) return Promise.resolve(front.app);
+  if (front.pending) return front.pending;
+  front.pending = new Promise((resolve) => {
+    execFile('/usr/bin/lsappinfo', ['front'], { timeout: 1500 }, (err, asn) => {
+      if (err || !asn.trim()) return resolve('');
+      execFile('/usr/bin/lsappinfo', ['info', '-only', 'name', asn.trim()], { timeout: 1500 }, (err2, out) => {
+        // macOS 26 prints "LSDisplayName"="App"; macOS 27 prints "App" ASN:...
+        const text = err2 ? '' : out;
+        const m = /"LSDisplayName"\s*=\s*"([^"]*)"/.exec(text) || /"([^"]+)"/.exec(text.split('\n')[0] || '');
+        resolve(m ? m[1] : '');
+      });
+    });
+  }).then((app) => {
+    front = { app, at: Date.now(), pending: null };
+    return app;
+  });
+  return front.pending;
+}
+
 const server = http.createServer((req, res) => {
   const pathname = (req.url || '/').split('?')[0];
+  if (pathname === '/hkt/front' && req.method === 'GET') {
+    frontApp().then((app) => {
+      const body = JSON.stringify({ app });
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(body);
+    });
+    return;
+  }
   const mime = OVERRIDES[pathname];
   if (mime && (req.method === 'GET' || req.method === 'HEAD')) {
     const file = path.join(webDir, pathname.slice(1));
