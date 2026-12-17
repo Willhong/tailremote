@@ -90,6 +90,9 @@ await page.waitForFunction(() => {
   return v && v.videoWidth > 0 && v.currentTime > 0.3;
 }, null, { timeout: 30000 });
 await sleep(800);
+const hostPlatform = await page.evaluate(() => fetch('/api/status').then((r) => r.json()).then((d) => d.platform));
+const pasteMod = hostPlatform === 'macos' ? 'MetaLeft' : 'ControlLeft';
+log('  host platform', hostPlatform);
 check('viewer connects with fork web', true, await page.evaluate(() => {
   const v = document.querySelector('video');
   return v.videoWidth + 'x' + v.videoHeight;
@@ -222,7 +225,7 @@ await sleep(1200);
 const pasteFrames = await frames();
 const pasteKeys = keyFrames(pasteFrames).map((k) => k.a + ':' + k.c);
 check('Hangul goes to remote clipboard', clipboardPosts.length === 1 && clipboardPosts[0].text === '안녕', JSON.stringify(clipboardPosts));
-check('then Ctrl+V on Windows host', pasteKeys.join(' ') === 'down:ControlLeft down:KeyV up:KeyV up:ControlLeft', pasteKeys.join(' '));
+check(`then the paste chord for a ${hostPlatform} host`, pasteKeys.join(' ') === `down:${pasteMod} down:KeyV up:KeyV up:${pasteMod}`, pasteKeys.join(' '));
 const rest = pasteFrames.filter((f) => f.type === 'text').map((f) => f.text);
 check('non-Hangul part is typed after the paste', rest.join('|') === ' hi', rest.join('|'));
 

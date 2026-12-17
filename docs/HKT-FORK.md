@@ -35,7 +35,25 @@ ESBUILD_PATH=/path/to/esbuild-0.28.2 scripts/hkt/build-web.sh /tmp/trweb
 
 **Windows host:** copy `/tmp/trweb/Web/*` over `C:\Program Files\TailRemote\Web\`. The host reads the files on every request, so no restart is needed. A host update reinstalls the official `Web`, so copy the files again after each update.
 
-**macOS host:** the web files are inside the signed app bundle (`TailRemote.app/Contents/Resources/Web`). Editing them breaks the code signature seal, which can revoke Screen Recording and Accessibility permissions. Do not edit the bundle in place.
+**macOS host:** the web files are inside the signed app bundle (`TailRemote.app/Contents/Resources/Web`). Editing them breaks the code signature seal, which can revoke Screen Recording and Accessibility permissions. Do not edit the bundle in place. Install a side door on `:7444` instead:
+
+```sh
+scripts/hkt/install-mac.sh /tmp/trweb/Web      # run on the Mac itself
+```
+
+The script does three things:
+- It copies `scripts/hkt/mac-proxy.mjs` and the fork `app.js`/`style.css` to `~/Library/Application Support/TailRemoteHKT/`.
+- It runs them as the LaunchAgent `com.hktlabs.tailremote-hkt`. The log is `~/Library/Logs/tailremote-hkt.log`.
+- It adds the tailnet-only Serve route `:7444 → 127.0.0.1:17582`.
+
+How the proxy works:
+- It serves the two fork files itself and forwards everything else to the host on `127.0.0.1:17581`.
+- It rewrites `Host` to the host's `:7443` authority. It rewrites `Origin` only when the request comes from its own `:7444` origin. Requests from any other site still get the host's 403.
+- The official `https://<host>:7443` keeps working.
+
+Rules for the `:7443` route:
+- Do not add paths to it. TailRemote refuses to start unless `:7443` has exactly its own `/` handler (`TSAccess.isOwnServeWebEntry`).
+- App updates keep the permissions and do not touch the side door. If an upstream release changes the web viewer, merge upstream, rebuild, and rerun the script.
 
 ## Sync with upstream
 
