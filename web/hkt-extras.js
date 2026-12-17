@@ -63,6 +63,10 @@ const STRINGS = {
     joyStickMouse: '마우스 이동',
     joyStickR: 'R 스틱',
     joyStickScroll: '스크롤',
+    joyStickScrollInv: '스크롤 (반대)',
+    joyScrollSpeed: '스크롤 속도',
+    joyScrollInvert: '스크롤 방향 반대',
+    joyScrollInvertSub: '스틱을 위로 밀면 아래로 스크롤합니다',
     joy: '조이스틱',
     joySub: '왼쪽 스틱은 마우스, 오른쪽 스틱은 스크롤, 버튼은 키보드 키나 클릭을 보냅니다',
     joySetup: '키 설정',
@@ -142,6 +146,10 @@ const STRINGS = {
     joyStickMouse: 'Move mouse',
     joyStickR: 'Right stick',
     joyStickScroll: 'Scroll',
+    joyStickScrollInv: 'Scroll (reversed)',
+    joyScrollSpeed: 'Scroll speed',
+    joyScrollInvert: 'Reverse scroll',
+    joyScrollInvertSub: 'Push the stick up to scroll down',
     joy: 'Joystick',
     joySub: 'Left stick moves the mouse, right stick scrolls; buttons send keys or clicks',
     joySetup: 'Set keys',
@@ -1065,6 +1073,8 @@ const sameRect = (a, b) => a && b && ['x', 'y', 'w', 'h'].every((k) => Math.abs(
 // ---------------------------------------------------------------------------
 // Settings stored per host in this browser.
 
+const SCROLL_SPEED_MIN = 0.25;
+const SCROLL_SPEED_MAX = 3;
 function loadSettings(hostKey) {
   try {
     const raw = JSON.parse(localStorage.getItem('tailremote.hkt.' + hostKey) || '{}');
@@ -1073,9 +1083,11 @@ function loadSettings(hostKey) {
       speed: Number.isFinite(raw.speed) ? Math.min(3, Math.max(0.4, raw.speed)) : 1,
       gameHangul: raw.gameHangul === true || raw.gameHangul === 'on' ? 'on' : ['off', 'keys'].includes(raw.gameHangul) ? raw.gameHangul : 'auto',
       typing: raw.typing === 'sentence' ? 'sentence' : 'live',
+      scrollSpeed: Number.isFinite(raw.scrollSpeed) ? Math.min(SCROLL_SPEED_MAX, Math.max(SCROLL_SPEED_MIN, raw.scrollSpeed)) : 1,
+      scrollInvert: Boolean(raw.scrollInvert),
     };
   } catch {
-    return { viewOnly: false, speed: 1, gameHangul: 'auto', typing: 'live' };
+    return { viewOnly: false, speed: 1, gameHangul: 'auto', typing: 'live', scrollSpeed: 1, scrollInvert: false };
   }
 }
 
@@ -1109,7 +1121,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   const viewer = document.getElementById('viewer') || document.body;
   const hostKey = () => getHost?.()?.name || 'default';
   let settingsKey = null;
-  let settings = { viewOnly: false, speed: 1, gameHangul: 'auto', typing: 'live' };
+  let settings = { viewOnly: false, speed: 1, gameHangul: 'auto', typing: 'live', scrollSpeed: 1, scrollInvert: false };
   const current = () => {
     const key = hostKey();
     if (key !== settingsKey) {
@@ -1644,7 +1656,11 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     },
     scroll: (x, y, dt) => {
       if (!x && !y) wheel.reset();
-      else wheel.add(x, y, dt, performance.now());
+      else {
+        const { scrollSpeed = 1, scrollInvert = false } = current();
+        const k = scrollSpeed * (scrollInvert ? -1 : 1);
+        wheel.add(x * k, y * k, dt, performance.now());
+      }
     },
     isBlocked: () => current().viewOnly || !joySheet.hidden || Boolean(pickFor),
     onInput: (id, gp) => {
@@ -1745,7 +1761,8 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     }
     const ids = Object.keys(joy.pad).sort((a, b) => padInputOrder(a) - padInputOrder(b));
     const list = el('div', { class: 'hktJoyList' });
-    for (const [pad, label, what] of [['stick-l', 'joyStickL', 'joyStickMouse'], ['stick-r', 'joyStickR', 'joyStickScroll']]) {
+    const s = current();
+    for (const [pad, label, what] of [['stick-l', 'joyStickL', 'joyStickMouse'], ['stick-r', 'joyStickR', s.scrollInvert ? 'joyStickScrollInv' : 'joyStickScroll']]) {
       list.append(el('div', { class: 'hktJoyRow hktJoyFixed', 'data-pad': pad }, [
         el('span', { class: 'hktJoyMap' }, [
           el('span', { class: 'hktJoyPad', text: tr(label) }),
@@ -1754,6 +1771,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
         ]),
       ]));
     }
+    list.append(renderScrollSettings());
     for (const id of ids) {
       const code = joy.pad[id];
       const map = el('button', { type: 'button', class: 'hktJoyMap' }, [
@@ -1777,6 +1795,33 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     const note = el('div', { class: 'hktRowSub hktJoyNote' + (joy.shared === false ? ' warn' : ''), text: tr(joy.shared === false ? 'gameLocal' : 'gameShared') });
     nodes.push(el('div', { class: 'hktJoyFoot' }, [note, reset]));
     joySheet.replaceChildren(...nodes);
+  }
+  // Right-stick scroll speed and direction, per host in this browser like the
+  // pointer speed.
+  function renderScrollSettings() {
+    const s = current();
+    const value = el('span', { class: 'hktSpeedValue', text: '×' + s.scrollSpeed.toFixed(2).replace(/0$/, '') });
+    const range = el('input', { type: 'range', min: String(SCROLL_SPEED_MIN), max: String(SCROLL_SPEED_MAX), step: '0.25', 'aria-label': tr('joyScrollSpeed'), 'data-scroll-speed': '' });
+    range.value = String(s.scrollSpeed);
+    range.addEventListener('input', () => {
+      const scrollSpeed = Number(range.value);
+      value.textContent = '×' + scrollSpeed.toFixed(2).replace(/0$/, '');
+      update({ scrollSpeed });
+    });
+    const invert = el('input', { type: 'checkbox', role: 'switch', 'data-scroll-invert': '' });
+    invert.checked = s.scrollInvert;
+    invert.addEventListener('change', () => {
+      update({ scrollInvert: invert.checked });
+      const key = joySheet.querySelector('.hktJoyFixed[data-pad="stick-r"] .hktJoyKey');
+      if (key) key.textContent = tr(invert.checked ? 'joyStickScrollInv' : 'joyStickScroll');
+    });
+    return el('div', { class: 'hktJoyScroll' }, [
+      el('div', { class: 'hktJoyScrollSpeed' }, [el('span', { class: 'hktRowTitle', text: tr('joyScrollSpeed') }), value, range]),
+      el('label', { class: 'hktJoyScrollInvert' }, [
+        el('span', { class: 'hktRowText' }, [el('span', { class: 'hktRowTitle', text: tr('joyScrollInvert') }), el('span', { class: 'hktRowSub', text: tr('joyScrollInvertSub') })]),
+        invert,
+      ]),
+    ]);
   }
   function setJoySheet(open) {
     joySheet.hidden = !open;

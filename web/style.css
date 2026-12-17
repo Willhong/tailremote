@@ -2727,3 +2727,45 @@ body.hkt-window-mode #stage {
   color: var(--faint);
 }
 #hktJoySheet .hktJoyFixed .hktJoyPad { color: #e4e4e7; }
+/* Right-stick scroll speed and direction, under the R stick row */
+#hktJoySheet .hktJoyScroll {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px dashed var(--line-strong);
+}
+#hktJoySheet .hktJoyScrollSpeed {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 12px;
+}
+#hktJoySheet .hktJoyScrollSpeed input[type='range'] {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-height: 32px;
+  accent-color: var(--accent);
+}
+#hktJoySheet .hktSpeedValue {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-ink);
+}
+#hktJoySheet .hktJoyScrollInvert {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+#hktJoySheet .hktJoyScrollInvert .hktRowText {
+  display: flex;
+  flex-direction: column;
+}
+#hktJoySheet .hktJoyScrollInvert input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
+}

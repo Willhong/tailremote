@@ -304,6 +304,7 @@ log('[2d/8] joystick: buttons send keys, left stick moves, right stick scrolls; 
     check('button A sends its mapped key down then up', k.length === 2 && k[0].a === 'down' && k[0].c === map.b0 && k[1].a === 'up' && k[1].c === map.b0, k.map((f) => f.a + ':' + f.c).join(' '));
   }
   let stickRest = null;
+  let scrollBase = 0;
   {
     await frames();
     await padSet([], [0.9, 0, 0, 0]);
@@ -331,6 +332,7 @@ log('[2d/8] joystick: buttons send keys, left stick moves, right stick scrolls; 
     const fs = await frames();
     const wheels = fs.filter((f) => f.kind === 'bin' && f.op === 4);
     const sumY = wheels.reduce((n, f) => n + f.dy, 0);
+    scrollBase = sumY;
     // Before a wheel the sender re-sends the current pointer position once on
     // the reliable channel; that is the same position, not movement.
     const pos = fs.filter((f) => f.op === 1).map((f) => [f.x, f.y]);
@@ -365,6 +367,39 @@ log('[2d/8] joystick: buttons send keys, left stick moves, right stick scrolls; 
   check('the sheet lists the new mapping', ((await page.textContent('#hktJoySheet .hktJoyRow[data-pad="' + target + '"]').catch(() => '')) || '').includes('Z'));
   await shot('2d-joy-mapped');
   check('the sheet shows left stick = mouse, right stick = scroll', ((await page.textContent('#hktJoySheet .hktJoyFixed[data-pad="stick-l"]').catch(() => '')) || '').includes('마우스') && ((await page.textContent('#hktJoySheet .hktJoyFixed[data-pad="stick-r"]').catch(() => '')) || '').includes('스크롤'));
+  {
+    // Scroll speed ×2 and reversed direction, then the right stick again.
+    await page.evaluate(() => {
+      const r = document.querySelector('#hktJoySheet [data-scroll-speed]');
+      r.value = '2';
+      r.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.click('#hktJoySheet [data-scroll-invert]');
+    await sleep(100);
+    const label = (await page.textContent('#hktJoySheet .hktJoyFixed[data-pad="stick-r"]')) || '';
+    check('scroll settings: speed shows ×2.0 and the R stick row says reversed', ((await page.textContent('#hktJoySheet .hktJoyScroll')) || '').includes('×2.0') && label.includes('반대'), label);
+    await shot('2d-joy-scroll-settings');
+    await page.tap('#hktJoySheet .hktJoyDone');
+    await sleep(200);
+    await frames();
+    await padSet([], [0, 0, 0, -0.9]);
+    await sleep(500);
+    await padSet([], [0, 0, 0, 0]);
+    await sleep(150);
+    const sum = (await frames()).filter((f) => f.kind === 'bin' && f.op === 4).reduce((n, f) => n + f.dy, 0);
+    check('reversed ×2: pushing up now scrolls down about twice as far', sum > 0 && sum > Math.abs(scrollBase) * 1.5, `sumDy=${sum} base=${scrollBase}`);
+    await page.evaluate(() => document.getElementById('hktControlsButton').click());
+    await page.waitForSelector('#hktSheet .hktJoyOpen', { timeout: 3000 });
+    await page.tap('#hktSheet .hktJoyOpen');
+    await sleep(300);
+    check('scroll settings are kept when the sheet reopens', await page.evaluate(() => document.querySelector('#hktJoySheet [data-scroll-speed]').value === '2' && document.querySelector('#hktJoySheet [data-scroll-invert]').checked));
+    await page.evaluate(() => {
+      const r = document.querySelector('#hktJoySheet [data-scroll-speed]');
+      r.value = '1';
+      r.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.click('#hktJoySheet [data-scroll-invert]');
+  }
   await page.tap('#hktJoySheet .hktJoyDone');
   await padSet([]);
   await sleep(150);
