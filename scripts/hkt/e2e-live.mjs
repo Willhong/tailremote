@@ -192,14 +192,15 @@ const readPos = () => readAll().then((d) => d.pos || {});
 const putStore = (body) => page.evaluate(([u, b]) => fetch(u, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.ok), [storeUrl, body]);
 check('this link knows the shared layout store', Boolean(storeUrl), storeUrl || 'no /hkt-config.json');
 if (storeUrl) {
-  const original = await readStore();
-  const originalPos = await readPos();
-  log('  store', storeUrl, 'keys', JSON.stringify(original), 'pos', JSON.stringify(originalPos));
-  // The checks below need every button in its default place. Keep a copy of
-  // the real layout on disk (in case this run dies) and put it back at the end.
-  const before = await readAll();
-  fs.writeFileSync(`${out}/store-before.json`, JSON.stringify({ keys: before.keys, pad: before.pad, pos: before.pos || {} }));
-  if (Object.keys(originalPos).length) await putStore({ pos: {} });
+  // The checks below need a known layout: at most 12 buttons (Alt first, no
+  // Z), all in their default places. Keep a copy of the real layout on disk
+  // (the deploy script puts it back if this run dies) and restore it at the end.
+  const real = await readAll();
+  fs.writeFileSync(`${out}/store-before.json`, JSON.stringify({ keys: real.keys, pad: real.pad, pos: real.pos || {} }));
+  log('  store', storeUrl, 'real keys', JSON.stringify(real.keys), 'pos', JSON.stringify(real.pos));
+  const original = ['AltLeft', ...(real.keys || []).filter((k) => k !== 'AltLeft' && k !== 'KeyZ')].slice(0, 12);
+  const originalPos = {};
+  await putStore({ keys: original, pos: {} });
   await page.tap('#hktMoveButton');
   await sleep(400);
   await page.tap('#hktMovePad .hktPadEdit');
@@ -414,9 +415,9 @@ if (storeUrl) {
   }
   const restored = await readStore();
   check('removing Z takes it out of the shared layout (original restored)', already || (!restored?.includes('KeyZ') && restored?.join() === (original || []).join()), JSON.stringify(restored));
-  await putStore({ pos: originalPos });
-  const posAfter = await readPos();
-  check('button positions in the shared store are back to the original', JSON.stringify(posAfter) === JSON.stringify(originalPos), JSON.stringify(posAfter));
+  await putStore(real.keys ? { keys: real.keys, pos: real.pos || {} } : { pos: real.pos || {} });
+  const after = await readAll();
+  check('the real buttons and spots in the shared store are back', JSON.stringify(after.keys) === JSON.stringify(real.keys) && JSON.stringify(after.pos || {}) === JSON.stringify(real.pos || {}), JSON.stringify({ keys: after.keys, pos: after.pos }));
   await page.tap('#hktMovePad .hktPadEdit');
   await sleep(150);
   await page.tap('#hktMovePad .hktPadClose');
