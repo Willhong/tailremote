@@ -64,11 +64,30 @@ function readLayout() {
     return null;
   }
 }
+// A PUT carries `keys` (game-mode buttons), `pad` (joystick id -> key code)
+// or both; a missing field keeps the stored one.
+const CODE_RE = /^[A-Za-z0-9]{1,24}$/;
+const PAD_ID_RE = /^(b\d{1,2}|a\d[+-])$/;
 function writeLayout(body) {
-  const keys = Array.isArray(body?.keys) ? body.keys : null;
-  if (!keys || keys.length > 32 || !keys.every((k) => typeof k === 'string' && /^[A-Za-z0-9]{1,24}$/.test(k))) return null;
-  const previous = readLayout();
-  const layout = { keys: [...new Set(keys)], rev: (previous?.rev || 0) + 1, updatedAt: new Date().toISOString() };
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const hasKeys = 'keys' in body;
+  const hasPad = 'pad' in body;
+  if (!hasKeys && !hasPad) return null;
+  const keys = hasKeys ? body.keys : undefined;
+  if (hasKeys && (!Array.isArray(keys) || keys.length > 32 || !keys.every((k) => typeof k === 'string' && CODE_RE.test(k)))) return null;
+  const pad = hasPad ? body.pad : undefined;
+  if (hasPad) {
+    if (!pad || typeof pad !== 'object' || Array.isArray(pad)) return null;
+    const entries = Object.entries(pad);
+    if (entries.length > 40 || !entries.every(([id, code]) => PAD_ID_RE.test(id) && typeof code === 'string' && CODE_RE.test(code))) return null;
+  }
+  const previous = readLayout() || {};
+  const layout = {
+    keys: hasKeys ? [...new Set(keys)] : previous.keys ?? null,
+    pad: hasPad ? Object.fromEntries(Object.entries(pad)) : previous.pad ?? null,
+    rev: (previous.rev || 0) + 1,
+    updatedAt: new Date().toISOString(),
+  };
   const tmp = LAYOUT_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(layout));
   fs.renameSync(tmp, LAYOUT_FILE);
@@ -188,13 +207,13 @@ const server = http.createServer((req, res) => {
       res.writeHead(allowed ? 204 : 403, cors);
       return res.end();
     }
-    if (req.method === 'GET') return sendJson(res, 200, readLayout() || { keys: null, rev: 0 }, cors);
+    if (req.method === 'GET') return sendJson(res, 200, readLayout() || { keys: null, pad: null, rev: 0 }, cors);
     if (req.method === 'PUT') {
       // A write: only pages served from this tailnet.
       if (!req.headers.origin || !allowed) return sendJson(res, 403, { error: 'origin' });
       readJson(req).then((body) => {
         const saved = writeLayout(body);
-        sendJson(res, saved ? 200 : 400, saved || { error: 'keys' }, cors);
+        sendJson(res, saved ? 200 : 400, saved || { error: 'layout' }, cors);
       });
       return;
     }

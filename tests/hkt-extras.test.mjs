@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInputHarness } from './input-harness.mjs';
-import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect, cropInset } from '../web/hkt-extras.js';
+import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect, cropInset, normalizePadMap, padInputLabel, readPadInputs, createPadDriver, DEFAULT_PAD_MAP } from '../web/hkt-extras.js';
 
 test('joinJamo assembles loose compatibility jamo and keeps other text', () => {
   assert.equal(joinJamo('ㅎㅏㄴㄱㅡㄹ'), '한글');
@@ -458,11 +458,14 @@ function fakeLayoutServer({ storeUrl = 'https://studio.example:7444/hkt/game-lay
     if (down) throw new Error('offline');
     if (opts.method === 'PUT') {
       const body = JSON.parse(opts.body);
-      state.puts.push(body.keys);
-      state.keys = body.keys;
-      return json(200, { keys: state.keys, rev: state.puts.length });
+      if ('keys' in body) {
+        state.puts.push(body.keys);
+        state.keys = body.keys;
+      }
+      if ('pad' in body) state.pad = body.pad;
+      return json(200, { keys: state.keys, pad: state.pad ?? null, rev: state.puts.length });
     }
-    return json(200, { keys: state.keys, rev: 0 });
+    return json(200, { keys: state.keys, pad: state.pad ?? null, rev: 0 });
   };
   return { state, fetchImpl };
 }
@@ -537,4 +540,117 @@ test('cropInset keeps only the window rectangle of the video', () => {
   assert.equal(cropInset({ x: 0.25, y: 0.1, w: 0.5, h: 0.6 }), 'inset(10.000% 25.000% 30.000% 25.000%)');
   assert.equal(cropInset({ x: 0, y: 0, w: 1, h: 1 }), 'inset(0.000% 0.000% 0.000% 0.000%)');
   assert.equal(cropInset(null), '');
+});
+
+const pad = ({ buttons = [], axes = [0, 0, 0, 0], index = 0, connected = true } = {}) => ({
+  index, connected, mapping: 'standard', id: 'Test Pad',
+  axes, buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: buttons.includes(i), value: buttons.includes(i) ? 1 : 0 })),
+});
+
+test('normalizePadMap keeps valid joystick ids and key codes only', () => {
+  assert.deepEqual(normalizePadMap({ b0: 'AltLeft', 'a0-': 'ArrowLeft', b99x: 'KeyZ', b1: 'Bogus', 'a1+': 'KeyQ' }), { b0: 'AltLeft', 'a0-': 'ArrowLeft', 'a1+': 'KeyQ' });
+  assert.equal(normalizePadMap(['b0']), null);
+  assert.equal(normalizePadMap(null), null);
+});
+
+test('padInputLabel names standard buttons and stick directions', () => {
+  assert.equal(padInputLabel('b0'), 'A');
+  assert.equal(padInputLabel('b12'), 'D-pad ↑');
+  assert.equal(padInputLabel('a0-'), 'L ←');
+  assert.equal(padInputLabel('a3+'), 'R ↓');
+  assert.equal(padInputLabel('b3', false), '#3');
+});
+
+test('readPadInputs: buttons, and sticks with hysteresis', () => {
+  assert.deepEqual([...readPadInputs(pad({ buttons: [0, 12] }))].sort(), ['b0', 'b12']);
+  const left = readPadInputs(pad({ axes: [-0.8, 0, 0, 0] }));
+  assert.deepEqual([...left], ['a0-']);
+  // Drifting back to -0.4 stays on (above the 0.35 release line), -0.2 lets go.
+  assert.deepEqual([...readPadInputs(pad({ axes: [-0.4, 0, 0, 0] }), left)], ['a0-']);
+  assert.deepEqual([...readPadInputs(pad({ axes: [-0.2, 0, 0, 0] }), left)], []);
+  assert.deepEqual([...readPadInputs(pad({ axes: [-0.4, 0, 0, 0] }))], []);
+});
+
+function padHarness(map = { ...DEFAULT_PAD_MAP }) {
+  const log = [];
+  const learned = [];
+  const held = new HeldKeys({ down: (c) => log.push('down:' + c), up: (c) => log.push('up:' + c), minTap: 0 });
+  const state = { map, blocked: false };
+  const driver = createPadDriver({
+    getMap: () => state.map,
+    press: (o, c) => held.press(o, c),
+    release: (o) => held.release(o),
+    isBlocked: () => state.blocked,
+    onLearn: (id) => learned.push(id),
+  });
+  return { log, learned, state, driver };
+}
+
+test('pad driver presses and releases mapped keys; stick and D-pad share one arrow', () => {
+  const { log, driver } = padHarness();
+  driver.poll([pad({ buttons: [0] })]);
+  driver.poll([pad()]);
+  assert.deepEqual(log.splice(0), ['down:AltLeft', 'up:AltLeft']);
+  driver.poll([pad({ axes: [-0.9, 0, 0, 0] })]);
+  driver.poll([pad({ axes: [-0.9, 0, 0, 0], buttons: [14] })]);
+  driver.poll([pad({ buttons: [14] })]);
+  assert.deepEqual(log.splice(0), ['down:ArrowLeft'], 'one key down while either holds it');
+  driver.poll([pad()]);
+  assert.deepEqual(log.splice(0), ['up:ArrowLeft']);
+  driver.poll([pad({ buttons: [5] })]);
+  assert.deepEqual(log.splice(0), [], 'unmapped button sends nothing');
+});
+
+test('pad driver: disconnect and releaseAll let keys go; blocked sends nothing', () => {
+  const { log, state, driver } = padHarness();
+  driver.poll([pad({ buttons: [0] })]);
+  driver.poll([]);
+  assert.deepEqual(log.splice(0), ['down:AltLeft', 'up:AltLeft']);
+  driver.poll([pad({ buttons: [12] })]);
+  driver.releaseAll();
+  assert.deepEqual(log.splice(0), ['down:ArrowUp', 'up:ArrowUp']);
+  state.blocked = true;
+  driver.poll([pad()]);
+  driver.poll([pad({ buttons: [0] })]);
+  assert.deepEqual(log.splice(0), []);
+});
+
+test('pad driver learn mode: the next new input is captured, not sent', () => {
+  const { log, learned, state, driver } = padHarness();
+  driver.poll([pad({ buttons: [0] })]); // held before learning
+  driver.learn(true);
+  assert.deepEqual(log.splice(0), ['down:AltLeft', 'up:AltLeft'], 'learning releases held keys');
+  driver.poll([pad({ buttons: [0] })]);
+  assert.deepEqual(learned, [], 'a button already held does not count');
+  driver.poll([pad({ buttons: [0, 5] })]);
+  assert.deepEqual(learned, ['b5']);
+  assert.equal(driver.learning, false);
+  assert.deepEqual(log.splice(0), []);
+  state.map = { ...state.map, b5: 'KeyZ' };
+  driver.poll([pad({ buttons: [0] })]);
+  driver.poll([pad({ buttons: [0, 5] })]);
+  assert.deepEqual(log.splice(0), ['down:KeyZ']);
+});
+
+test('layout sync: joystick map is shared and leaves game buttons alone', async () => {
+  const server = fakeLayoutServer({ keys: ['AltLeft', 'KeyK'] });
+  const phone = createLayoutSync({ fetchImpl: server.fetchImpl, storage: memoryStorage(), base: 'https://phone.example/' });
+  const pc = createLayoutSync({ fetchImpl: server.fetchImpl, storage: memoryStorage(), base: 'https://pc.example/' });
+  assert.deepEqual(await phone.pullPad(), { pad: DEFAULT_PAD_MAP, shared: true }, 'no stored map = defaults');
+  const saved = await phone.updatePad((map) => ({ ...map, b5: 'KeyZ' }));
+  assert.equal(saved.pad.b5, 'KeyZ');
+  assert.equal((await pc.pullPad()).pad.b5, 'KeyZ');
+  assert.deepEqual(server.state.keys, ['AltLeft', 'KeyK'], 'game buttons untouched');
+  server.state.pad = { ...server.state.pad, b4: 'KeyQ' }; // changed elsewhere
+  const removed = await pc.updatePad((map) => { delete map.b5; return map; });
+  assert.equal(removed.pad.b5, undefined);
+  assert.equal(removed.pad.b4, 'KeyQ');
+});
+
+test('layout sync: joystick map falls back to this device when the store is down', async () => {
+  const storage = memoryStorage();
+  const sync = createLayoutSync({ fetchImpl: fakeLayoutServer({ down: true }).fetchImpl, storage, base: 'https://phone.example/' });
+  const result = await sync.updatePad(() => ({ b0: 'Space' }));
+  assert.deepEqual(result, { pad: { b0: 'Space' }, shared: false });
+  assert.deepEqual((await sync.pullPad()).pad, { b0: 'Space' });
 });

@@ -24,6 +24,32 @@ const context = await browser.newContext({
   userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-S901N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36',
 });
 await context.addInitScript(() => {
+  // Fake joystick (W3C standard layout) driven by the test.
+  const padState = { connected: false, buttons: new Set(), axes: [0, 0, 0, 0] };
+  const snapshot = () => ({
+    id: 'Test Pad (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', index: 0, connected: true, mapping: 'standard', timestamp: performance.now(),
+    axes: [...padState.axes],
+    buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: padState.buttons.has(i), touched: padState.buttons.has(i), value: padState.buttons.has(i) ? 1 : 0 })),
+  });
+  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [padState.connected ? snapshot() : null, null, null, null] });
+  window.__pad = {
+    connect() {
+      padState.connected = true;
+      const e = new Event('gamepadconnected');
+      Object.defineProperty(e, 'gamepad', { value: snapshot() });
+      window.dispatchEvent(e);
+    },
+    disconnect() {
+      padState.connected = false;
+      const e = new Event('gamepaddisconnected');
+      Object.defineProperty(e, 'gamepad', { value: snapshot() });
+      window.dispatchEvent(e);
+    },
+    set(buttons = [], axes = [0, 0, 0, 0]) {
+      padState.buttons = new Set(buttons);
+      padState.axes = axes;
+    },
+  };
   window.__hkt = [];
   const orig = RTCDataChannel.prototype.send;
   const dec = new TextDecoder();
@@ -246,6 +272,87 @@ if (!windowsOk) {
     check('window mode sends no input to the host', keyFrames(await frames()).length === 0);
   }
   await page.unroute('**/hkt/windows/focus');
+}
+
+log('[2d/8] joystick: buttons and stick send keys; detect a button and map it');
+{
+  const store = await page.evaluate(async () => {
+    const cfg = await fetch('/hkt-config.json', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({}));
+    return cfg.layoutStore ? new URL(cfg.layoutStore, location.href).href : null;
+  });
+  const readPad = () => page.evaluate((u) => fetch(u, { cache: 'no-store' }).then((r) => r.json()).then((j) => j.pad).catch(() => 'error'), store);
+  const defaults = { b12: 'ArrowUp', b13: 'ArrowDown', b14: 'ArrowLeft', b15: 'ArrowRight', 'a0-': 'ArrowLeft', 'a0+': 'ArrowRight', 'a1-': 'ArrowUp', 'a1+': 'ArrowDown', b0: 'AltLeft' };
+  const map = (await readPad()) || defaults;
+  log('  store', store, 'pad', JSON.stringify(map));
+  const padSet = (buttons, axes) => page.evaluate(([b, a]) => window.__pad.set(b, a), [buttons, axes]);
+  await page.evaluate(() => window.__pad.connect());
+  await sleep(400);
+  check('connecting a joystick shows a hint', await page.isVisible('#hktToast'), await page.textContent('#hktToast'));
+  await frames();
+  if (map.b0) {
+    await padSet([0]);
+    await sleep(150);
+    await padSet([]);
+    await sleep(150);
+    const k = keyFrames(await frames());
+    check('button A sends its mapped key down then up', k.length === 2 && k[0].a === 'down' && k[0].c === map.b0 && k[1].a === 'up' && k[1].c === map.b0, k.map((f) => f.a + ':' + f.c).join(' '));
+  }
+  if (map['a0-']) {
+    await padSet([], [-0.9, 0, 0, 0]);
+    await sleep(150);
+    await padSet([], [0, 0, 0, 0]);
+    await sleep(150);
+    const k = keyFrames(await frames());
+    check('left stick ← sends its mapped key', k.length === 2 && k[0].c === map['a0-'] && k[0].a === 'down' && k[1].a === 'up', k.map((f) => f.a + ':' + f.c).join(' '));
+  }
+  const target = ['b7', 'b6', 'b11', 'b10', 'b9', 'b8', 'b5', 'b4'].find((id) => !map[id]);
+  const targetIndex = Number(target.slice(1));
+  await page.evaluate(() => document.getElementById('hktControlsButton').click());
+  await page.waitForSelector('#hktSheet .hktJoyOpen', { timeout: 3000 });
+  check('settings show the joystick row with the connected pad', (await page.textContent('#hktSheet .hktJoySetting')).includes('Test Pad'), await page.textContent('#hktSheet .hktJoySetting'));
+  await page.tap('#hktSheet .hktJoyOpen');
+  await sleep(300);
+  check('joystick key sheet opens (connect hint hidden behind it)', (await page.isVisible('#hktJoySheet')) && !(await page.isVisible('#hktToast')));
+  await shot('2d-joy-sheet');
+  await page.tap('#hktJoySheet .hktJoyLearnBtn');
+  await sleep(200);
+  check('detect mode waits for a joystick button', await page.isVisible('#hktJoySheet .hktJoyLearn.waiting'), await page.textContent('#hktJoySheet .hktJoyLearn'));
+  await shot('2d-joy-learn');
+  await padSet([targetIndex]);
+  await sleep(300);
+  const pickerState = await page.evaluate(() => { const p = document.getElementById('hktKeyPicker'); return { open: !p.hidden, joy: p.classList.contains('hktJoyPick'), title: p.querySelector('.hktRowTitle')?.textContent }; });
+  check('pressing a joystick button opens the key picker for it', pickerState.open && pickerState.joy, JSON.stringify({ target, ...pickerState }));
+  check('the detected press is not sent to the host', keyFrames(await frames()).length === 0);
+  await shot('2d-joy-picker');
+  await page.tap('#hktKeyPicker .hktPickGrid button[data-code="KeyZ"]');
+  await sleep(800);
+  const afterMap = await readPad();
+  check('picking Z maps that button in the shared store', afterMap && afterMap[target] === 'KeyZ', JSON.stringify(afterMap));
+  check('the sheet lists the new mapping', ((await page.textContent('#hktJoySheet .hktJoyRow[data-pad="' + target + '"]').catch(() => '')) || '').includes('Z'));
+  await shot('2d-joy-mapped');
+  await page.tap('#hktJoySheet .hktJoyDone');
+  await padSet([]);
+  await sleep(150);
+  await frames();
+  await padSet([targetIndex]);
+  await sleep(150);
+  await padSet([]);
+  await sleep(150);
+  const z = keyFrames(await frames());
+  check('the mapped button now sends Z', z.length === 2 && z[0].c === 'KeyZ' && z[0].a === 'down' && z[1].a === 'up', z.map((f) => f.a + ':' + f.c).join(' '));
+  // Restore the shared map.
+  await page.evaluate(() => document.getElementById('hktControlsButton').click());
+  await page.waitForSelector('#hktSheet .hktJoyOpen', { timeout: 3000 });
+  await page.tap('#hktSheet .hktJoyOpen');
+  await sleep(300);
+  await page.tap('#hktJoySheet .hktJoyRow[data-pad="' + target + '"] .hktJoyRemove');
+  await sleep(800);
+  const restored = await readPad();
+  check('removing the mapping takes it out of the shared store', restored && !restored[target], JSON.stringify(restored));
+  await page.tap('#hktJoySheet .hktJoyDone');
+  await page.evaluate(() => window.__pad.disconnect());
+  await sleep(200);
+  await frames();
 }
 
 log('[3/8] soft keyboard bar');

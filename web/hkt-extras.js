@@ -33,7 +33,7 @@ const STRINGS = {
     moveClose: '게임 모드 닫기',
     windowMode: '창 보기',
     windowPick: '볼 창 고르기',
-    windowPickSub: '고른 창을 앞으로 가져와 화면에 꽉 차게 확대합니다. 창을 옮기면 따라갑니다',
+    windowPickSub: '고른 창을 앞으로 가져와 그 창만 잘라 화면에 꽉 차게 보여 줍니다. 창을 옮기면 따라갑니다',
     windowAll: '전체 화면 보기',
     windowNone: '보여 줄 창이 없습니다',
     windowLoading: '창 목록을 불러오는 중…',
@@ -54,6 +54,22 @@ const STRINGS = {
     gameGroupDigits: '숫자',
     gameGroupF: '기능키',
     gameGroupSymbols: '기호',
+    gameGroupArrows: '방향키',
+    joy: '조이스틱',
+    joySub: '버튼과 스틱을 키보드 키로 보냅니다',
+    joySetup: '키 설정',
+    joyTitle: '조이스틱 키 설정',
+    joyNone: '연결된 조이스틱이 없습니다. 연결한 뒤 아무 버튼이나 누르세요',
+    joyConnected: '연결됨',
+    joyLearn: '버튼 인식',
+    joyLearnWait: '조이스틱에서 바꿀 버튼을 누르세요',
+    joyCancel: '취소',
+    joyPickTitle: '{pad} 버튼에 줄 키',
+    joyPickSub: '고르면 바로 연결됩니다',
+    joyUnmap: '연결 끊기',
+    joyReset: '기본값으로',
+    joyEmpty: '연결된 버튼이 없습니다',
+    joyToast: '조이스틱 연결됨 · 조작 ▸ 조이스틱에서 키를 바꿀 수 있습니다',
     sentence: '문장',
     live: '한 글자씩',
     textBox: '입력',
@@ -109,6 +125,22 @@ const STRINGS = {
     gameGroupDigits: 'Digits',
     gameGroupF: 'Function keys',
     gameGroupSymbols: 'Symbols',
+    gameGroupArrows: 'Arrows',
+    joy: 'Joystick',
+    joySub: 'Sends buttons and sticks as keyboard keys',
+    joySetup: 'Set keys',
+    joyTitle: 'Joystick keys',
+    joyNone: 'No joystick. Connect one and press any button',
+    joyConnected: 'Connected',
+    joyLearn: 'Detect button',
+    joyLearnWait: 'Press the joystick button to map',
+    joyCancel: 'Cancel',
+    joyPickTitle: 'Key for {pad}',
+    joyPickSub: 'Pick a key to map it',
+    joyUnmap: 'Unmap',
+    joyReset: 'Reset to default',
+    joyEmpty: 'No buttons mapped',
+    joyToast: 'Joystick connected · change keys in Controls ▸ Joystick',
     sentence: 'Sentence',
     live: 'Live',
     textBox: 'Type',
@@ -680,6 +712,19 @@ export function createLayoutSync({ fetchImpl, storage, configUrl = '/hkt-config.
       store?.setItem(CACHE, JSON.stringify({ keys }));
     } catch {}
   }
+  const PAD_CACHE = 'tailremote.hkt.padMap';
+  function cachedPad() {
+    try {
+      const pad = normalizePadMap(JSON.parse(store?.getItem(PAD_CACHE) || 'null'));
+      if (pad) return pad;
+    } catch {}
+    return { ...DEFAULT_PAD_MAP };
+  }
+  function cachePad(pad) {
+    try {
+      store?.setItem(PAD_CACHE, JSON.stringify(pad));
+    } catch {}
+  }
   function storeUrl() {
     urlPromise ||= (async () => {
       try {
@@ -716,6 +761,35 @@ export function createLayoutSync({ fetchImpl, storage, configUrl = '/hkt-config.
       const latest = await this.pull();
       return this.push(change(latest.keys));
     },
+    // Joystick mapping lives in the same store under `pad`; null = defaults.
+    async pullPad() {
+      const url = await storeUrl();
+      if (!url) return { pad: cachedPad(), shared: false };
+      try {
+        const res = await doFetch(url, { cache: 'no-store' });
+        if (!res.ok) throw new Error(String(res.status));
+        const pad = normalizePadMap((await res.json())?.pad) || { ...DEFAULT_PAD_MAP };
+        cachePad(pad);
+        return { pad, shared: true };
+      } catch {
+        return { pad: cachedPad(), shared: false };
+      }
+    },
+    async updatePad(change) {
+      const latest = await this.pullPad();
+      const pad = normalizePadMap(change({ ...latest.pad })) || {};
+      cachePad(pad);
+      const url = await storeUrl();
+      if (!url) return { pad, shared: false };
+      try {
+        const res = await doFetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pad }) });
+        if (!res.ok) throw new Error(String(res.status));
+        return { pad: normalizePadMap((await res.json())?.pad) || pad, shared: true };
+      } catch {
+        return { pad, shared: false };
+      }
+    },
+    cachedPad,
     async push(keys) {
       const clean = normalizeGameKeys(keys) || [];
       cache(clean);
@@ -730,6 +804,117 @@ export function createLayoutSync({ fetchImpl, storage, configUrl = '/hkt-config.
       }
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Joystick (Gamepad API). Each physical input has an id: `b<n>` for button n,
+// `a<n>+` / `a<n>-` for axis n pushed past the threshold. The map from ids to
+// keyboard codes is shared like the game-mode layout.
+
+export const PAD_ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+export const PAD_KEY_GROUPS = [['gameGroupArrows', PAD_ARROWS], ...GAME_KEY_GROUPS];
+const PAD_KEY_SET = new Set(PAD_KEY_GROUPS.flatMap(([, codes]) => codes));
+export const DEFAULT_PAD_MAP = {
+  b12: 'ArrowUp', b13: 'ArrowDown', b14: 'ArrowLeft', b15: 'ArrowRight',
+  'a0-': 'ArrowLeft', 'a0+': 'ArrowRight', 'a1-': 'ArrowUp', 'a1+': 'ArrowDown',
+  b0: 'AltLeft',
+};
+export const MAX_PAD_INPUTS = 40;
+const PAD_ID_RE = /^(b\d{1,2}|a\d[+-])$/;
+export function normalizePadMap(map) {
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return null;
+  const out = {};
+  for (const [id, code] of Object.entries(map)) {
+    if (Object.keys(out).length >= MAX_PAD_INPUTS) break;
+    if (PAD_ID_RE.test(id) && PAD_KEY_SET.has(code)) out[id] = code;
+  }
+  return out;
+}
+// Labels follow the W3C "standard" layout (Xbox names; position for others).
+const PAD_BUTTONS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'L3', 'R3', 'D-pad ↑', 'D-pad ↓', 'D-pad ←', 'D-pad →', 'Home'];
+const PAD_AXES = [['L ←', 'L →'], ['L ↑', 'L ↓'], ['R ←', 'R →'], ['R ↑', 'R ↓']];
+export function padInputLabel(id, standard = true) {
+  let m = /^b(\d+)$/.exec(id);
+  if (m) return standard && PAD_BUTTONS[+m[1]] ? PAD_BUTTONS[+m[1]] : '#' + m[1];
+  m = /^a(\d)([+-])$/.exec(id);
+  if (m) return standard && PAD_AXES[+m[1]] ? PAD_AXES[+m[1]][m[2] === '+' ? 1 : 0] : 'Axis ' + m[1] + m[2];
+  return id;
+}
+export function padInputOrder(id) {
+  const m = /^([ab])(\d+)([+-]?)$/.exec(id);
+  return m ? (m[1] === 'b' ? 0 : 1000) + +m[2] * 2 + (m[3] === '+' ? 1 : 0) : 9999;
+}
+// Ids active on one gamepad. Axes use hysteresis: they turn on past `on` and
+// stay on until they fall under `off`, so a stick resting near the line does
+// not chatter.
+export function readPadInputs(gp, previous = new Set(), on = 0.5, off = 0.35) {
+  const active = new Set();
+  (gp?.buttons || []).forEach((b, i) => {
+    if (b && (b.pressed || (typeof b === 'object' && b.value > 0.5))) active.add('b' + i);
+  });
+  (gp?.axes || []).forEach((v, i) => {
+    for (const [dir, sign] of [['+', 1], ['-', -1]]) {
+      const id = 'a' + i + dir;
+      const x = v * sign;
+      if (x >= on || (previous.has(id) && x >= off)) active.add(id);
+    }
+  });
+  return active;
+}
+// Turns gamepad snapshots into key presses. press/release take an owner so
+// HeldKeys can share one key between a stick and a D-pad. While `learning`,
+// the next new input goes to onLearn instead of the remote.
+export function createPadDriver({ getMap, press, release, onLearn = () => {}, onInput = () => {}, isBlocked = () => false }) {
+  const states = new Map(); // gamepad index -> Set of active ids
+  const owned = new Set();
+  const driver = {
+    learning: false,
+    poll(gamepads) {
+      const seen = new Set();
+      for (const gp of gamepads || []) {
+        if (!gp || gp.connected === false) continue;
+        seen.add(gp.index);
+        const prev = states.get(gp.index) || new Set();
+        const now = readPadInputs(gp, prev);
+        states.set(gp.index, now);
+        for (const id of prev) if (!now.has(id)) driver.up(gp.index, id);
+        for (const id of now) {
+          if (prev.has(id)) continue;
+          onInput(id, gp);
+          if (driver.learning) {
+            driver.learning = false;
+            onLearn(id, gp);
+            continue;
+          }
+          const code = getMap()[id];
+          if (!code || isBlocked()) continue;
+          const owner = 'pad' + gp.index + ':' + id;
+          owned.add(owner);
+          press(owner, code);
+        }
+      }
+      for (const index of [...states.keys()]) {
+        if (seen.has(index)) continue;
+        for (const id of states.get(index)) driver.up(index, id);
+        states.delete(index);
+      }
+    },
+    up(index, id) {
+      const owner = 'pad' + index + ':' + id;
+      if (owned.delete(owner)) release(owner);
+    },
+    releaseAll() {
+      for (const owner of [...owned]) {
+        owned.delete(owner);
+        release(owner);
+      }
+    },
+    learn(on = true) {
+      driver.releaseAll();
+      driver.learning = on;
+    },
+  };
+  return driver;
 }
 
 // ---------------------------------------------------------------------------
@@ -1010,6 +1195,12 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     ]));
     paintGame();
     Promise.all([refreshFront(), checkKeys()]).then(paintGame);
+    const joyOpen = el('button', { type: 'button', class: 'hktJoyOpen', text: tr('joySetup') });
+    joyOpen.addEventListener('click', () => setJoySheet(true));
+    rows.push(el('div', { class: 'hktRow hktJoySetting' }, [
+      el('span', { class: 'hktRowText' }, [el('span', { class: 'hktRowTitle', text: tr('joy') }), el('span', { class: 'hktRowSub', 'data-joy-status': '', text: joyStatusText() })]),
+      joyOpen,
+    ]));
     sheet.replaceChildren(...rows);
   }
 
@@ -1249,7 +1440,9 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   }
   const removeKey = (code) => changeGameKeys((keys) => keys.filter((k) => k !== code));
   const addKey = (code) => changeGameKeys((keys) => (keys.includes(code) ? keys : [...keys, code]));
+  let pickFor = null; // joystick input id while the picker maps a joystick button
   function renderPicker() {
+    if (pickFor) return renderJoyPicker();
     const rows = [
       el('div', { class: 'hktPickHead' }, [
         el('span', { class: 'hktRowText' }, [el('span', { class: 'hktRowTitle', text: tr('gamePickTitle') }), el('span', { class: 'hktRowSub', text: tr('gamePickSub') })]),
@@ -1274,6 +1467,9 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   }
   function setPicker(open) {
     picker.hidden = !open;
+    if (!open) pickFor = null;
+    picker.classList.toggle('hktJoyPick', Boolean(open && pickFor));
+    picker.setAttribute('aria-label', pickFor ? tr('joyTitle') : tr('gamePickTitle'));
     if (open) renderPicker();
   }
   function setEditing(on) {
@@ -1290,6 +1486,216 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   });
   renderActions();
   for (const node of [picker]) node.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+  // --- Joystick: buttons and sticks -> keyboard keys ------------------------
+  const joy = { pad: layoutSync.cachedPad(), shared: null, name: '', standard: true, raf: 0 };
+  const joySheet = el('div', { id: 'hktJoySheet', role: 'dialog', 'aria-label': tr('joyTitle') });
+  joySheet.hidden = true;
+  viewer.append(joySheet);
+  const toast = el('div', { id: 'hktToast', role: 'status' });
+  toast.hidden = true;
+  viewer.append(toast);
+  let toastTimer = null;
+  function showToast(text) {
+    toast.textContent = text;
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toast.hidden = true), 3500);
+  }
+  function joyStatusText() {
+    if (!joy.name) return tr('joyNone');
+    return tr('joyConnected') + ': ' + joy.name.replace(/\s*\(.*\)\s*$/, '');
+  }
+  function paintJoyStatus() {
+    for (const n of document.querySelectorAll('[data-joy-status]')) n.textContent = joyStatusText();
+  }
+  function noteGamepad(gp) {
+    const name = String(gp?.id || '');
+    const standard = gp?.mapping === 'standard';
+    if (name === joy.name && standard === joy.standard) return;
+    joy.name = name;
+    joy.standard = standard;
+    paintJoyStatus();
+  }
+  const driver = createPadDriver({
+    getMap: () => joy.pad,
+    press: (owner, code) => held.press(owner, code),
+    release: (owner) => held.release(owner),
+    isBlocked: () => current().viewOnly || !joySheet.hidden || Boolean(pickFor),
+    onInput: (id, gp) => {
+      noteGamepad(gp);
+      if (!joySheet.hidden) flashJoyRow(id);
+    },
+    onLearn: (id, gp) => {
+      noteGamepad(gp);
+      renderJoySheet();
+      openJoyPicker(id);
+    },
+  });
+  function flashJoyRow(id) {
+    const row = joySheet.querySelector('[data-pad="' + id + '"]');
+    if (!row) return;
+    row.classList.add('hit');
+    setTimeout(() => row.classList.remove('hit'), 260);
+  }
+  function applyPad({ pad, shared }) {
+    joy.pad = pad;
+    joy.shared = shared;
+    if (!joySheet.hidden) renderJoySheet();
+    if (pickFor && !picker.hidden) renderPicker();
+  }
+  function setPadKey(id, code) {
+    const change = (map) => {
+      if (code) map[id] = code;
+      else delete map[id];
+      return map;
+    };
+    joy.pad = change({ ...joy.pad });
+    renderJoySheet();
+    layoutSync.updatePad(change).then(applyPad);
+  }
+  function openJoyPicker(id) {
+    pickFor = id;
+    setPicker(true);
+  }
+  function renderJoyPicker() {
+    const id = pickFor;
+    const mapped = joy.pad[id];
+    const buttons = [];
+    if (mapped) {
+      const unmap = el('button', { type: 'button', class: 'hktPickUnmap', text: tr('joyUnmap') });
+      unmap.addEventListener('click', () => {
+        setPadKey(id, null);
+        setPicker(false);
+      });
+      buttons.push(unmap);
+    }
+    const cancel = el('button', { type: 'button', class: 'hktPickDone', text: tr(mapped ? 'gameDone' : 'joyCancel') });
+    cancel.addEventListener('click', () => setPicker(false));
+    buttons.push(cancel);
+    const rows = [
+      el('div', { class: 'hktPickHead' }, [
+        el('span', { class: 'hktRowText' }, [
+          el('span', { class: 'hktRowTitle', text: tr('joyPickTitle').replace('{pad}', padInputLabel(id, joy.standard)) }),
+          el('span', { class: 'hktRowSub', text: tr('joyPickSub') }),
+        ]),
+        el('span', { class: 'hktPickButtons' }, buttons),
+      ]),
+    ];
+    for (const [group, codes] of PAD_KEY_GROUPS) {
+      const grid = el('div', { class: 'hktPickGrid' });
+      for (const code of codes) {
+        const b = el('button', { type: 'button', 'data-code': code, 'aria-pressed': String(mapped === code), text: PAD_ARROWS.includes(code) ? ARROWS.find(([c]) => c === code)?.[1] || code : keyLabel(code) });
+        b.addEventListener('click', () => {
+          setPadKey(id, code);
+          setPicker(false);
+        });
+        grid.append(b);
+      }
+      rows.push(el('div', { class: 'hktPickGroup', text: tr(group) }), grid);
+    }
+    picker.replaceChildren(...rows);
+  }
+  function renderJoySheet() {
+    const done = el('button', { type: 'button', class: 'hktJoyDone', text: tr('gameDone') });
+    done.addEventListener('click', () => setJoySheet(false));
+    const nodes = [
+      el('div', { class: 'hktJoyHead' }, [el('span', { class: 'hktSheetTitle', text: tr('joyTitle') }), done]),
+      el('div', { class: 'hktRowSub hktJoyStatus', 'data-joy-status': '', text: joyStatusText() }),
+    ];
+    if (driver.learning) {
+      const cancel = el('button', { type: 'button', class: 'hktJoyCancel', text: tr('joyCancel') });
+      cancel.addEventListener('click', () => {
+        driver.learn(false);
+        renderJoySheet();
+      });
+      nodes.push(el('div', { class: 'hktJoyLearn waiting', role: 'status' }, [el('span', { class: 'hktJoyPulse', 'aria-hidden': 'true' }), el('span', { text: tr('joyLearnWait') }), cancel]));
+    } else {
+      const learn = el('button', { type: 'button', class: 'hktJoyLearnBtn', text: '+ ' + tr('joyLearn') });
+      learn.addEventListener('click', () => {
+        driver.learn(true);
+        renderJoySheet();
+      });
+      nodes.push(learn);
+    }
+    const ids = Object.keys(joy.pad).sort((a, b) => padInputOrder(a) - padInputOrder(b));
+    const list = el('div', { class: 'hktJoyList' });
+    for (const id of ids) {
+      const code = joy.pad[id];
+      const map = el('button', { type: 'button', class: 'hktJoyMap' }, [
+        el('span', { class: 'hktJoyPad', text: padInputLabel(id, joy.standard) }),
+        el('span', { class: 'hktJoyArrow', 'aria-hidden': 'true', text: '→' }),
+        el('span', { class: 'hktJoyKey', text: PAD_ARROWS.includes(code) ? ARROWS.find(([c]) => c === code)?.[1] || code : keyLabel(code) }),
+      ]);
+      map.addEventListener('click', () => openJoyPicker(id));
+      const remove = el('button', { type: 'button', class: 'hktJoyRemove', 'aria-label': padInputLabel(id, joy.standard) + ' ' + tr('gameRemove'), text: '×' });
+      remove.addEventListener('click', () => setPadKey(id, null));
+      list.append(el('div', { class: 'hktJoyRow', 'data-pad': id }, [map, remove]));
+    }
+    if (!ids.length) list.append(el('div', { class: 'hktRowSub', text: tr('joyEmpty') }));
+    nodes.push(list);
+    const reset = el('button', { type: 'button', class: 'hktJoyReset', text: tr('joyReset') });
+    reset.addEventListener('click', () => {
+      joy.pad = { ...DEFAULT_PAD_MAP };
+      renderJoySheet();
+      layoutSync.updatePad(() => ({ ...DEFAULT_PAD_MAP })).then(applyPad);
+    });
+    const note = el('div', { class: 'hktRowSub hktJoyNote' + (joy.shared === false ? ' warn' : ''), text: tr(joy.shared === false ? 'gameLocal' : 'gameShared') });
+    nodes.push(el('div', { class: 'hktJoyFoot' }, [note, reset]));
+    joySheet.replaceChildren(...nodes);
+  }
+  function setJoySheet(open) {
+    joySheet.hidden = !open;
+    if (open) {
+      setSheet(false);
+      toast.hidden = true;
+      driver.releaseAll();
+      renderJoySheet();
+      layoutSync.pullPad().then(applyPad);
+      startPads();
+    } else {
+      driver.learn(false);
+      if (pickFor) setPicker(false);
+      restoreStageFocus?.();
+    }
+  }
+  document.addEventListener('pointerdown', (e) => {
+    if (joySheet.hidden || joySheet.contains(e.target) || picker.contains(e.target)) return;
+    setJoySheet(false);
+  });
+  function padList() {
+    try {
+      return [...(navigator.getGamepads?.() || [])];
+    } catch {
+      return [];
+    }
+  }
+  function pollPads() {
+    joy.raf = 0;
+    const pads = padList();
+    driver.poll(pads);
+    if (pads.some((p) => p && p.connected !== false)) joy.raf = requestAnimationFrame(pollPads);
+    else if (joy.name) {
+      joy.name = '';
+      paintJoyStatus();
+    }
+  }
+  function startPads() {
+    if (!joy.raf) joy.raf = requestAnimationFrame(pollPads);
+  }
+  window.addEventListener('gamepadconnected', (e) => {
+    noteGamepad(e.gamepad);
+    showToast(tr('joyToast'));
+    layoutSync.pullPad().then(applyPad);
+    startPads();
+  });
+  window.addEventListener('gamepaddisconnected', () => startPads());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) driver.releaseAll();
+    else startPads();
+  });
+  startPads();
+  layoutSync.pullPad().then(applyPad);
 
   const moveButton = el('button', { id: 'hktMoveButton', type: 'button', class: 'touch-only', 'aria-label': tr('move'), 'aria-pressed': 'false' });
   moveButton.innerHTML =
