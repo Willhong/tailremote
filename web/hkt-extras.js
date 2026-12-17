@@ -17,11 +17,14 @@ const STRINGS = {
     speed: '포인터 속도',
     speedSub: '터치패드로 움직일 때의 속도',
     gameHangul: '게임용 한글 입력',
-    gameHangulSub: '한글을 붙여넣기로 보냅니다. 연달아 보내면 다음 붙여넣기까지 약 2.4초 기다립니다',
     gameAuto: '자동',
-    gameOn: '항상',
+    gameKeys: '키 입력',
+    gameOn: '붙여넣기',
     gameOff: '끄기',
-    gameAutoSub: '메이플스토리가 앞에 있을 때만 한글을 붙여넣기로 보냅니다. 연달아 보내면 약 2.4초 간격이 생깁니다',
+    gameAutoSub: '메이플스토리가 앞에 있을 때만 한글을 자판 키(한→G·K·S)로 누릅니다',
+    gameAutoPasteSub: '메이플스토리가 앞에 있을 때만 한글을 붙여넣기로 보냅니다. 연달아 보내면 약 2.4초 간격이 생깁니다',
+    gameKeysSub: 'Mac의 한국어 입력기를 잠깐 켜고 한글을 자판 키로 누릅니다. 붙여넣기를 막는 칸(보안 문자 등)에도 들어갑니다',
+    gameKeysMissing: '이 링크에서는 입력기를 바꿀 수 없어 일반 입력으로 보냅니다. Mac은 :7444 링크를 쓰세요',
     gameOnSub: '모든 앱에서 한글을 붙여넣기로 보냅니다. 연달아 보내면 약 2.4초 간격이 생깁니다',
     gameOffSub: '한글을 일반 키 입력으로 보냅니다. 메이플스토리에서는 a로 찍힙니다',
     frontNow: '지금 앞 화면',
@@ -46,11 +49,14 @@ const STRINGS = {
     speed: 'Pointer speed',
     speedSub: 'Trackpad cursor speed',
     gameHangul: 'Game Hangul input',
-    gameHangulSub: 'Send Hangul as a paste. Back-to-back pastes wait about 2.4 s',
     gameAuto: 'Auto',
-    gameOn: 'Always',
+    gameKeys: 'Keys',
+    gameOn: 'Paste',
     gameOff: 'Off',
-    gameAutoSub: 'Paste Hangul only while MapleStory is in front. Back-to-back pastes wait about 2.4 s',
+    gameAutoSub: 'While MapleStory is in front, press Hangul as 2-set keys (한 → G·K·S)',
+    gameAutoPasteSub: 'Paste Hangul only while MapleStory is in front. Back-to-back pastes wait about 2.4 s',
+    gameKeysSub: 'Briefly switch the Mac to the Korean input source and press Hangul as keys. Works in fields that block paste',
+    gameKeysMissing: 'This link cannot switch the input source, so text is sent as is. On a Mac use the :7444 link',
     gameOnSub: 'Paste Hangul in every app. Back-to-back pastes wait about 2.4 s',
     gameOffSub: 'Type Hangul as key events. MapleStory shows them as "a"',
     frontNow: 'Front app now',
@@ -234,12 +240,230 @@ export class HeldKeys {
 }
 
 // ---------------------------------------------------------------------------
+// Hangul as real key presses. Games such as MapleStory (Wine) ignore pasted
+// text in some fields and read Unicode text events as "a". Switching the Mac
+// to its Korean 2-set input source and pressing the keys a person would press
+// lets the Mac IME compose the syllables itself.
+
+export const KOREAN_SOURCE = 'com.apple.inputmethod.Korean.2SetKorean';
+export const LATIN_SOURCE = 'com.apple.keylayout.ABC';
+const isKoreanSource = (id) => /korean/i.test(id || '');
+
+// Dubeolsik (2-set) layout: jamo -> Latin key letter (upper case = Shift).
+const JAMO_KEY = {
+  ㄱ: 'r', ㄲ: 'R', ㄴ: 's', ㄷ: 'e', ㄸ: 'E', ㄹ: 'f', ㅁ: 'a', ㅂ: 'q', ㅃ: 'Q', ㅅ: 't', ㅆ: 'T',
+  ㅇ: 'd', ㅈ: 'w', ㅉ: 'W', ㅊ: 'c', ㅋ: 'z', ㅌ: 'x', ㅍ: 'v', ㅎ: 'g',
+  ㅏ: 'k', ㅐ: 'o', ㅑ: 'i', ㅒ: 'O', ㅓ: 'j', ㅔ: 'p', ㅕ: 'u', ㅖ: 'P', ㅗ: 'h', ㅛ: 'y',
+  ㅜ: 'n', ㅠ: 'b', ㅡ: 'm', ㅣ: 'l',
+  ㅘ: 'hk', ㅙ: 'ho', ㅚ: 'hl', ㅝ: 'nj', ㅞ: 'np', ㅟ: 'nl', ㅢ: 'ml',
+  ㄳ: 'rt', ㄵ: 'sw', ㄶ: 'sg', ㄺ: 'fr', ㄻ: 'fa', ㄼ: 'fq', ㄽ: 'ft', ㄾ: 'fx', ㄿ: 'fv', ㅀ: 'fg', ㅄ: 'qt',
+};
+// US keyboard: printable ASCII -> [code, shift].
+const US_KEYS = (() => {
+  const map = { ' ': ['Space', false], '\n': ['Enter', false], '\t': ['Tab', false] };
+  for (let i = 0; i < 26; i++) {
+    const lower = String.fromCharCode(97 + i);
+    map[lower] = ['Key' + lower.toUpperCase(), false];
+    map[lower.toUpperCase()] = ['Key' + lower.toUpperCase(), true];
+  }
+  const shifted = ')!@#$%^&*(';
+  for (let d = 0; d < 10; d++) {
+    map[String(d)] = ['Digit' + d, false];
+    map[shifted[d]] = ['Digit' + d, true];
+  }
+  const pairs = [
+    ['Minus', '-', '_'], ['Equal', '=', '+'], ['BracketLeft', '[', '{'], ['BracketRight', ']', '}'],
+    ['Backslash', '\\', '|'], ['Semicolon', ';', ':'], ['Quote', "'", '"'], ['Comma', ',', '<'],
+    ['Period', '.', '>'], ['Slash', '/', '?'], ['Backquote', '`', '~'],
+  ];
+  for (const [code, plain, shift] of pairs) {
+    map[plain] = [code, false];
+    map[shift] = [code, true];
+  }
+  return map;
+})();
+// Keys the Korean IME may turn into something else (₩ for backslash, etc.).
+const LATIN_ONLY = new Set(['\\', '|', '`', '~']);
+
+function letterKeys(letters) {
+  return [...letters].map((c) => US_KEYS[c]);
+}
+
+// Keys for one Hangul syllable or compatibility jamo, or null.
+export function hangulKeys(ch) {
+  const code = ch.codePointAt(0);
+  if (code >= 0xac00 && code <= 0xd7a3) {
+    const index = code - 0xac00;
+    const cho = CHO[Math.floor(index / 588)];
+    const jung = JUNG[Math.floor((index % 588) / 28)];
+    const jong = JONG[index % 28];
+    return letterKeys(JAMO_KEY[cho] + JAMO_KEY[jung] + (jong ? JAMO_KEY[jong] : ''));
+  }
+  if (JAMO_KEY[ch]) return letterKeys(JAMO_KEY[ch]);
+  return null;
+}
+
+// Split text into segments typed under one input source:
+// ko (Korean IME keys), latin (US keys), raw (sent as text).
+export function keySegments(text) {
+  const segments = [];
+  const neutral = [];
+  const push = (kind, ch, keys) => {
+    let last = segments[segments.length - 1];
+    if (!last || last.kind !== kind) {
+      last = { kind, text: '', keys: [] };
+      segments.push(last);
+    }
+    last.text += ch;
+    if (keys) last.keys.push(...keys);
+  };
+  const flushNeutral = (kind) => {
+    for (const ch of neutral.splice(0)) push(kind, ch, [US_KEYS[ch]]);
+  };
+  for (const ch of Array.from(String(text).normalize('NFC'))) {
+    const ko = hangulKeys(ch);
+    if (ko) {
+      flushNeutral('ko');
+      push('ko', ch, ko);
+    } else if (/[a-z]/i.test(ch) || LATIN_ONLY.has(ch)) {
+      flushNeutral('latin');
+      push('latin', ch, [US_KEYS[ch]]);
+    } else if (US_KEYS[ch]) {
+      // Digits, space and punctuation type the same under both sources:
+      // keep them with the surrounding segment to avoid extra switches.
+      if (segments.length) push(segments[segments.length - 1].kind === 'raw' ? 'latin' : segments[segments.length - 1].kind, ch, [US_KEYS[ch]]);
+      else neutral.push(ch);
+    } else {
+      flushNeutral('latin');
+      push('raw', ch, null);
+    }
+  }
+  flushNeutral('latin');
+  return segments;
+}
+
+// Talks to the macOS side door: GET/POST /hkt/input-source.
+export function createInputSourceClient({ fetchImpl } = {}) {
+  const doFetch = fetchImpl || ((...args) => fetch(...args));
+  return {
+    async get() {
+      const res = await doFetch('/hkt/input-source', { cache: 'no-store' });
+      if (!res.ok) throw new Error('input source ' + res.status);
+      return String((await res.json()).id || '');
+    },
+    async select(id) {
+      const res = await doFetch('/hkt/input-source', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id }),
+      });
+      return res.ok;
+    },
+  };
+}
+
+export const KEY_IDLE_RESTORE_MS = 2000;
+
+export function createKeyTyper({ input, source, sleep, settleMs = 30, keyGapMs = 8, idleMs = KEY_IDLE_RESTORE_MS, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (t) => clearTimeout(t), onUnsupported }) {
+  const wait = sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  // One typing session keeps the Korean source on between calls, so a burst
+  // of characters costs one switch. It ends (composition committed, original
+  // source back) after idleMs without typing, or before an erasing key.
+  const session = { original: null, currentId: null, composing: false, timer: null };
+
+  async function use(id) {
+    if (session.currentId === id) return true;
+    let ok = false;
+    try {
+      ok = await source.select(id);
+    } catch {}
+    if (!ok) return false;
+    session.currentId = id;
+    if (settleMs) await wait(settleMs);
+    return true;
+  }
+  const latinId = () => (isKoreanSource(session.original) || !session.original ? LATIN_SOURCE : session.original);
+
+  async function finish() {
+    if (session.original === null) return;
+    if (isKoreanSource(session.currentId)) await use(latinId());
+    if (session.original && session.currentId !== session.original) await use(session.original);
+    session.original = session.currentId = null;
+    session.composing = false;
+  }
+  function end() {
+    clearTimer(session.timer);
+    session.timer = null;
+    if (session.original === null && !session.composing) return false;
+    return input.sequence(() => finish());
+  }
+  function armIdle() {
+    clearTimer(session.timer);
+    session.timer = setTimer(() => {
+      session.timer = null;
+      end();
+    }, idleMs);
+  }
+  // Backspace/Delete inside a live composition would erase one jamo, not the
+  // syllable the viewer expects, so commit first.
+  input.onBeforeKey?.((code) => {
+    if (session.composing && (code === 'Backspace' || code === 'Delete')) end();
+  });
+
+  return {
+    end,
+    get active() {
+      return session.original !== null;
+    },
+    type(text) {
+      const segments = keySegments(text);
+      if (!segments.length) return true;
+      clearTimer(session.timer);
+      return input.sequence(async ({ tap, text: sendRaw, alive }) => {
+        if (session.original === null) {
+          try {
+            session.original = await source.get();
+          } catch {
+            onUnsupported?.();
+            sendRaw(text);
+            return;
+          }
+          session.currentId = session.original;
+        }
+        for (const segment of segments) {
+          if (!alive()) break;
+          const target = segment.kind === 'ko' ? KOREAN_SOURCE : latinId();
+          if (!(await use(target))) {
+            if (segment.kind === 'ko') onUnsupported?.();
+            sendRaw(segment.text);
+            continue;
+          }
+          if (segment.kind === 'raw') {
+            sendRaw(segment.text);
+            continue;
+          }
+          for (const [code, shift] of segment.keys) {
+            if (!tap(code, shift)) break;
+            if (keyGapMs) await wait(keyGapMs);
+          }
+          session.composing = segment.kind === 'ko';
+        }
+        armIdle();
+      });
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Route soft-keyboard and sentence text. When game Hangul is on, Hangul runs
 // become clipboard pastes; consecutive pastes are spaced so a game does not
 // re-read the previous clipboard, and text typed while a paste is waiting is
 // merged into it as long as nothing else was queued in between.
 
-export function createTextRouter({ input, getHost, isEnabled, gapMs = GAME_PASTE_GAP_MS, now = () => performance.now(), sleep }) {
+export function createTextRouter({ input, getHost, isEnabled, strategy, keyTyper, gapMs = GAME_PASTE_GAP_MS, now = () => performance.now(), sleep }) {
+  // strategy() -> 'raw' | 'paste' | 'keys'. isEnabled() is the older
+  // paste-or-raw switch, kept for callers that only paste.
+  const pick = strategy || (() => (isEnabled?.() ? 'paste' : 'raw'));
   const wait = sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   let chain = Promise.resolve();
   let lastFiredAt = null;
@@ -272,7 +496,13 @@ export function createTextRouter({ input, getHost, isEnabled, gapMs = GAME_PASTE
 
   return function route(text) {
     if (!text) return;
-    if (!isEnabled()) {
+    const how = pick();
+    if (how === 'keys' && keyTyper) {
+      pending = null;
+      if (!keyTyper.type(text)) input.sendRawText(text);
+      return;
+    }
+    if (how !== 'paste') {
       input.sendRawText(text);
       return;
     }
@@ -361,7 +591,7 @@ function loadSettings(hostKey) {
     return {
       viewOnly: Boolean(raw.viewOnly),
       speed: Number.isFinite(raw.speed) ? Math.min(3, Math.max(0.4, raw.speed)) : 1,
-      gameHangul: raw.gameHangul === true || raw.gameHangul === 'on' ? 'on' : raw.gameHangul === 'off' ? 'off' : 'auto',
+      gameHangul: raw.gameHangul === true || raw.gameHangul === 'on' ? 'on' : ['off', 'keys'].includes(raw.gameHangul) ? raw.gameHangul : 'auto',
       typing: raw.typing === 'sentence' ? 'sentence' : 'live',
     };
   } catch {
@@ -449,11 +679,29 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     refreshFront();
     front.timer = setInterval(refreshFront, 1000);
   }
-  const pasteHangul = () => {
+  // Input source switching (macOS side door only). null = not checked yet.
+  const keys = { supported: null };
+  const sourceClient = createInputSourceClient();
+  async function checkKeys() {
+    if (keys.supported !== null) return keys.supported;
+    try {
+      await sourceClient.get();
+      keys.supported = true;
+    } catch {
+      keys.supported = false;
+    }
+    return keys.supported;
+  }
+  checkKeys();
+  const keyTyper = createKeyTyper({ input, source: sourceClient, onUnsupported: () => (keys.supported = false) });
+  const textStrategy = () => {
     const mode = current().gameHangul;
-    return mode === 'on' || (mode === 'auto' && frontIsGame());
+    if (mode === 'on') return 'paste';
+    if (mode === 'keys') return keys.supported === false ? 'raw' : 'keys';
+    if (mode === 'auto' && frontIsGame()) return keys.supported === false ? 'paste' : 'keys';
+    return 'raw';
   };
-  input.setTextSender(createTextRouter({ input, getHost, isEnabled: pasteHangul }));
+  input.setTextSender(createTextRouter({ input, getHost, strategy: textStrategy, keyTyper }));
   const softKeyboard = document.getElementById('softKeyboard');
   softKeyboard?.addEventListener('focus', () => watchFront(true));
   softKeyboard?.addEventListener('blur', () => {
@@ -536,13 +784,19 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     const gameSub = el('span', { class: 'hktRowSub' });
     const paintGame = () => {
       const mode = current().gameHangul;
-      let text = tr(mode === 'on' ? 'gameOnSub' : mode === 'off' ? 'gameOffSub' : 'gameAutoSub');
-      if (mode === 'auto') text += front.supported === false ? '. ' + tr('frontUnknown') : front.app ? ` (${tr('frontNow')}: ${front.app})` : '';
+      let text;
+      if (mode === 'on') text = tr('gameOnSub');
+      else if (mode === 'off') text = tr('gameOffSub');
+      else if (mode === 'keys') text = tr(keys.supported === false ? 'gameKeysMissing' : 'gameKeysSub');
+      else {
+        text = tr(keys.supported === false ? 'gameAutoPasteSub' : 'gameAutoSub');
+        text += front.supported === false ? '. ' + tr('frontUnknown') : front.app ? ` (${tr('frontNow')}: ${front.app})` : '';
+      }
       gameSub.textContent = text;
       for (const b of gameModes.children) b.setAttribute('aria-pressed', String(b.getAttribute('data-game') === mode));
     };
     const gameModes = el('div', { class: 'hktSegmented', role: 'group', 'aria-label': tr('gameHangul') });
-    for (const [mode, label] of [['auto', tr('gameAuto')], ['on', tr('gameOn')], ['off', tr('gameOff')]]) {
+    for (const [mode, label] of [['auto', tr('gameAuto')], ['keys', tr('gameKeys')], ['on', tr('gameOn')], ['off', tr('gameOff')]]) {
       const b = el('button', { type: 'button', 'data-game': mode, text: label });
       b.addEventListener('click', () => {
         update({ gameHangul: mode });
@@ -555,7 +809,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
       gameModes,
     ]));
     paintGame();
-    refreshFront().then(paintGame);
+    Promise.all([refreshFront(), checkKeys()]).then(paintGame);
     sheet.replaceChildren(...rows);
   }
 

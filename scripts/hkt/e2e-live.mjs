@@ -72,6 +72,25 @@ await page.route('**/api/clipboard', async (route) => {
     await route.continue();
   }
 });
+// Input source switching is answered here (never forwarded) so the remote Mac
+// keeps its input source. Support is taken from the real GET.
+const sourceSelects = [];
+let sourceSupported = null;
+let fakeSource = 'com.apple.keylayout.ABC';
+await page.route('**/hkt/input-source', async (route) => {
+  if (sourceSupported === null) {
+    const real = await route.fetch({ method: 'GET', headers: {} }).catch(() => null);
+    sourceSupported = Boolean(real && real.ok());
+  }
+  if (!sourceSupported) return route.fulfill({ status: 404, body: 'not found' });
+  if (route.request().method() === 'POST') {
+    const id = route.request().postDataJSON().id;
+    sourceSelects.push(id);
+    fakeSource = id;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+  }
+  return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: fakeSource }) });
+});
 const cdp = await context.newCDPSession(page);
 const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -220,14 +239,36 @@ await setGame('auto');
 await frames();
 await page.fill('#hktComposer textarea', '가나');
 await page.evaluate(() => document.querySelector('#hktComposer .hktComposerSend').click());
-await sleep(1200);
+await sleep(2600); // key typing restores the input source after 2 s idle
 const autoFrames = await frames();
-if (/maplestory|메이플/i.test(frontApp || '')) {
+if (/maplestory|메이플/i.test(frontApp || '') && sourceSupported) {
+  const autoDowns = keyFrames(autoFrames).filter((k) => k.a === 'down').map((k) => k.c).join(' ');
+  check('auto: MapleStory in front -> Hangul pressed as 2-set keys', autoDowns === 'KeyR KeyK KeyS KeyK' && clipboardPosts.length === 0, `${autoDowns} selects=${sourceSelects.join(',')}`);
+} else if (/maplestory|메이플/i.test(frontApp || '')) {
   const autoKeys = keyFrames(autoFrames).map((k) => k.a + ':' + k.c).join(' ');
   check('auto: MapleStory in front -> Hangul pasted without any setting', clipboardPosts.at(-1)?.text === '가나' && autoKeys === `down:${pasteMod} down:KeyV up:KeyV up:${pasteMod}`, `${JSON.stringify(clipboardPosts)} ${autoKeys}`);
 } else {
   const typed = autoFrames.filter((f) => f.type === 'text').map((f) => f.text).join('|');
   check(`auto: front app ${frontApp ?? 'unknown'} -> Hangul typed normally`, typed === '가나' && clipboardPosts.length === 0, typed);
+}
+log('  [5b] keys mode (input source supported: ' + sourceSupported + ')');
+await setGame('keys');
+sourceSelects.length = 0;
+await frames();
+await page.fill('#hktComposer textarea', '한글 Ab');
+await page.evaluate(() => document.querySelector('#hktComposer .hktComposerSend').click());
+await sleep(700);
+const midSelects = sourceSelects.join(',');
+await sleep(2000);
+const keysFrames = await frames();
+if (sourceSupported) {
+  const downs = keyFrames(keysFrames).filter((k) => k.a === 'down').map((k) => k.c + (k.m & 1 ? '+S' : '')).join(' ');
+  check('keys: 한글 pressed as G K S R M F, then Latin as keys', downs === 'KeyG KeyK KeyS KeyR KeyM KeyF Space ShiftLeft+S KeyA+S KeyB', downs);
+  check('keys: Korean source for Hangul, ABC for Latin, ABC left on at the end', sourceSelects.join(',') === 'com.apple.inputmethod.Korean.2SetKorean,com.apple.keylayout.ABC' && fakeSource === 'com.apple.keylayout.ABC', `mid=${midSelects} end=${sourceSelects.join(',')}`);
+  check('keys: no clipboard or text events', keysFrames.every((f) => f.type !== 'text') && clipboardPosts.length === 0, JSON.stringify(keysFrames.filter((f) => f.type === 'text')));
+} else {
+  const typed = keysFrames.filter((f) => f.type === 'text').map((f) => f.text).join('|');
+  check('keys: link without input source switching sends text as is', typed === '한글 Ab', typed);
 }
 const postsBefore = clipboardPosts.length;
 await page.evaluate(() => document.getElementById('hktControlsButton').click());

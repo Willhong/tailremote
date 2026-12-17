@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInputHarness } from './input-harness.mjs';
-import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper } from '../web/hkt-extras.js';
+import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE } from '../web/hkt-extras.js';
 
 test('joinJamo assembles loose compatibility jamo and keeps other text', () => {
   assert.equal(joinJamo('ㅎㅏㄴㄱㅡㄹ'), '한글');
@@ -286,4 +286,145 @@ test('LiveTyper waits while the IME composes and clears the box after a pause', 
   h.clock.advance(3500);
   assert.equal(h.value, '');
   assert.equal(h.typer.committed, '');
+});
+
+// --- 2-set (dubeolsik) key typing -----------------------------------------
+
+const letters = (keys) => keys.map(([code, shift]) => (shift ? code.slice(3) : code.slice(3).toLowerCase())).join('');
+
+test('hangulKeys spells syllables as dubeolsik keys, with Shift for tense consonants', () => {
+  assert.equal(letters(hangulKeys('한')), 'gks');
+  assert.equal(letters(hangulKeys('글')), 'rmf');
+  assert.equal(letters(hangulKeys('까')), 'Rk');
+  assert.equal(letters(hangulKeys('왜')), 'dho');
+  assert.equal(letters(hangulKeys('닭')), 'ekfr');
+  assert.equal(letters(hangulKeys('얘')), 'dO');
+  assert.equal(letters(hangulKeys('ㅋ')), 'z');
+  assert.equal(hangulKeys('a'), null);
+  assert.deepEqual(hangulKeys('쌀')[0], ['KeyT', true]);
+});
+
+test('keySegments groups Korean keys, Latin keys and raw text; digits stay with neighbours', () => {
+  const segs = keySegments('메이플 2 go! 😀');
+  assert.deepEqual(segs.map((s) => [s.kind, s.text]), [
+    ['ko', '메이플 2 '],
+    ['latin', 'go! '],
+    ['raw', '😀'],
+  ]);
+  assert.deepEqual(segs[0].keys.at(-2), ['Digit2', false]);
+  assert.deepEqual(keySegments('12').map((s) => s.kind), ['latin']);
+});
+
+function fakeSource(initial, { failSelect = false } = {}) {
+  const log = [];
+  let id = initial;
+  return {
+    log,
+    get current() { return id; },
+    async get() { log.push('get'); return id; },
+    async select(next) {
+      log.push('select ' + next);
+      if (failSelect) return false;
+      id = next;
+      return true;
+    },
+  };
+}
+
+function manualTimers() {
+  const timers = [];
+  return {
+    setTimer: (fn, ms) => { const t = { fn, ms, done: false }; timers.push(t); return t; },
+    clearTimer: (t) => { if (t) t.done = true; },
+    fire() { for (const t of timers.splice(0)) if (!t.done) t.fn(); },
+    pending: () => timers.filter((t) => !t.done).length,
+  };
+}
+const tick = () => new Promise((r) => setTimeout(r, 10));
+
+test('key typer switches to Korean once per burst, then restores the source when idle', async () => {
+  const h = createInputHarness();
+  const source = fakeSource(LATIN_SOURCE);
+  const timers = manualTimers();
+  const typer = createKeyTyper({ input: h.input, source, sleep: async () => {}, ...timers });
+  assert.equal(typer.type('한'), true);
+  await tick();
+  typer.type('글 A');
+  await tick();
+  assert.deepEqual(source.log, ['get', 'select ' + KOREAN_SOURCE, 'select ' + LATIN_SOURCE]);
+  assert.equal(timers.pending(), 1);
+  const downs = h.sent.filter((e) => e.type === 'key' && e.action === 'down').map((e) => e.code + (e.modifiers & 1 ? '+S' : ''));
+  assert.deepEqual(downs, ['KeyG', 'KeyK', 'KeyS', 'KeyR', 'KeyM', 'KeyF', 'Space', 'ShiftLeft+S', 'KeyA+S']);
+  assert.ok(!h.sent.some((e) => e.type === 'text'));
+  typer.type('가');
+  await tick();
+  timers.fire();
+  await tick();
+  assert.deepEqual(source.log.slice(3), ['select ' + KOREAN_SOURCE, 'select ' + LATIN_SOURCE]);
+  assert.equal(source.current, LATIN_SOURCE);
+  assert.equal(typer.active, false);
+});
+
+test('key typer commits the composition before Backspace so whole syllables are erased', async () => {
+  const h = createInputHarness();
+  const source = fakeSource(LATIN_SOURCE);
+  const timers = manualTimers();
+  const typer = createKeyTyper({ input: h.input, source, sleep: async () => {}, ...timers });
+  typer.type('한');
+  await tick();
+  h.sent.length = 0;
+  h.input.keyTap('Backspace');
+  await tick();
+  assert.deepEqual(source.log, ['get', 'select ' + KOREAN_SOURCE, 'select ' + LATIN_SOURCE]);
+  assert.deepEqual(h.sent.filter((e) => e.type === 'key').map((e) => e.action + ':' + e.code), ['down:Backspace', 'up:Backspace']);
+  h.input.keyTap('Backspace');
+  await tick();
+  assert.equal(source.log.length, 3);
+});
+
+test('key typer commits through ABC and returns to Korean when Korean was already on', async () => {
+  const h = createInputHarness();
+  const source = fakeSource(KOREAN_SOURCE);
+  const timers = manualTimers();
+  const typer = createKeyTyper({ input: h.input, source, sleep: async () => {}, ...timers });
+  typer.type('가');
+  await tick();
+  timers.fire();
+  await tick();
+  assert.deepEqual(source.log, ['get', 'select ' + LATIN_SOURCE, 'select ' + KOREAN_SOURCE]);
+});
+
+test('key typer falls back to text and reports when the source cannot switch', async () => {
+  const h = createInputHarness();
+  const source = fakeSource(LATIN_SOURCE, { failSelect: true });
+  let unsupported = 0;
+  const typer = createKeyTyper({ input: h.input, source, sleep: async () => {}, onUnsupported: () => unsupported++, ...manualTimers() });
+  typer.type('가');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(unsupported, 1);
+  assert.deepEqual(h.sent.filter((e) => e.type === 'text'), [{ type: 'text', text: '가' }]);
+});
+
+test('key typing keeps order with keys queued before and after it', async () => {
+  const h = createInputHarness();
+  const source = fakeSource(LATIN_SOURCE);
+  let release;
+  source.get = async () => { await new Promise((r) => (release = r)); return LATIN_SOURCE; };
+  const typer = createKeyTyper({ input: h.input, source, sleep: async () => {}, ...manualTimers() });
+  h.input.keyTap('Backspace');
+  typer.type('가');
+  h.input.keyTap('Enter');
+  await new Promise((r) => setTimeout(r, 0));
+  release();
+  await new Promise((r) => setTimeout(r, 10));
+  const downs = h.sent.filter((e) => e.type === 'key' && e.action === 'down').map((e) => e.code);
+  assert.deepEqual(downs, ['Backspace', 'KeyR', 'KeyK', 'Enter']);
+});
+
+test('text router hands everything to the key typer in keys mode', () => {
+  const typed = [];
+  const input = { queueMark: () => 0, sendRawText: () => assert.fail('raw'), pasteText: () => assert.fail('paste') };
+  const route = createTextRouter({ input, strategy: () => 'keys', keyTyper: { type: (t) => typed.push(t) } });
+  route('hi 한글');
+  assert.deepEqual(typed, ['hi 한글']);
 });

@@ -14,7 +14,7 @@ This fork of [LewisOrton/tailremote](https://github.com/LewisOrton/tailremote) a
 | Text box: 문장 (Sentence) | Text box → 문장 | Type and edit a whole sentence, then press Send to send it once. Loose Hangul jamo (ㅎㅏㄴ) from some Android keyboards are joined into syllables. Up to 2,048 characters. The chosen mode is remembered per host. |
 | View only | Toolbar → Controls | Drops all mouse, keyboard, wheel and text input from this viewer. A red badge shows while it is on. |
 | Pointer speed | Toolbar → Controls (touch) | Multiplies trackpad cursor speed from ×0.4 to ×3. |
-| Game Hangul input | Toolbar → Controls: Auto (default), Always, Off | Sends Hangul by putting it on the remote clipboard and pressing ⌘V (macOS host) or Ctrl+V. **Auto** pastes only while MapleStory is the frontmost app. The macOS side door answers `GET /hkt/front` with the front app name from `lsappinfo`, and the viewer polls it every second while a keyboard or the text box is open. On links without `/hkt/front` (the official :7443, the Windows host), Auto acts as Off. Back-to-back pastes wait about 2.4 s, so a game does not re-read the previous clipboard. Text typed during the wait joins the waiting paste. The remote clipboard keeps the last pasted text. |
+| Game Hangul input | Toolbar → Controls: Auto (default), 키 입력 (Keys), 붙여넣기 (Paste), 끄기 (Off) | **Keys** switches the Mac to its Korean 2-set input source and presses Hangul as the keys a person would press (한 → G·K·S), so the Mac IME composes the syllables. This works in fields that refuse paste, such as the MapleStory security captcha. The Korean source stays on while typing continues. The source the Mac had before comes back after 2 s idle, or before ⌫/Delete, so the composition is committed and ⌫ erases whole syllables. Latin letters are pressed as keys under the previous source. **Paste** puts Hangul on the remote clipboard and presses ⌘V/Ctrl+V; back-to-back pastes wait about 2.4 s. **Auto** uses Keys (or Paste where the link cannot switch input sources) only while MapleStory is the frontmost app; the macOS side door answers `GET /hkt/front` from `lsappinfo`, polled every second while a keyboard or the text box is open. On links without the side door (the official :7443, the Windows host), Auto acts as Off. |
 
 The settings are stored per host in the browser's localStorage under `tailremote.hkt.<host name>`.
 
@@ -48,6 +48,7 @@ The script does three things:
 
 How the proxy works:
 - It serves the two fork files itself and forwards everything else to the host on `127.0.0.1:17581`.
+- It answers `GET /hkt/input-source` (current source ID) and `POST /hkt/input-source {"id"}` (select; only from its own `:7444` origin, otherwise 403). A long-lived helper (`inputsource serve`, compiled from `scripts/hkt/inputsource.swift` by the installer) does the switching. Apps pick up a CJK input method change only when they are activated, so after each select the helper focuses a tiny transparent window for about 30 ms and hands focus back to the app in front (the `macism` trick). A switch takes about 80 ms.
 - It rewrites `Host` to the host's `:7443` authority. It rewrites `Origin` only when the request comes from its own `:7444` origin. Requests from any other site still get the host's 403.
 - The official `https://<host>:7443` keeps working.
 

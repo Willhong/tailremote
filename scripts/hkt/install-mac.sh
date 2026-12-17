@@ -17,6 +17,12 @@ echo "[1/4] copy proxy and fork web -> $app_dir"
 mkdir -p "$app_dir/Web" "$HOME/Library/Logs"
 cp "$here/mac-proxy.mjs" "$app_dir/proxy.mjs"
 cp "$web_src/app.js" "$web_src/style.css" "$app_dir/Web/"
+if command -v swiftc >/dev/null; then
+  echo "  compile input source helper"
+  swiftc -O "$here/inputsource.swift" -o "$app_dir/inputsource"
+else
+  echo "  swiftc missing: Hangul key typing (두벌식) will be unavailable" >&2
+fi
 
 echo "[2/4] LaunchAgent $label (host $public_host)"
 cat > "$plist" <<PLIST

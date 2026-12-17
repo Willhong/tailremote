@@ -215,8 +215,12 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       (event?.getModifierState?.('CapsLock') ? 16 : 0)
     );
   }
+  // HKT fork: listeners run before a key press is queued (the Hangul key
+  // typer commits its IME composition before Backspace).
+  const beforeKeyListeners = new Set();
   function key(action, code, flags = 0, repeat = false) {
     queuedMove = null;
+    if (action === 'down') for (const fn of beforeKeyListeners) fn(code);
     enqueue(() => emitKey(action, code, flags, repeat));
   }
   function consumeLatched() {
@@ -676,7 +680,44 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       paste(combo, payload, undefined, { force: true });
       return true;
     },
+    // Run an async typing script inside the input queue so its key taps stay
+    // in order with everything else. The step gets tap/text helpers that stop
+    // working once input is reset (release-all, reconnect, view-only).
+    sequence(step) {
+      if (isViewOnly?.()) return false;
+      const generation = inputGeneration;
+      const alive = () => generation === inputGeneration && !isViewOnly?.();
+      const api = {
+        alive,
+        tap(code, shift = false) {
+          if (!alive()) return false;
+          if (shift) emitKey('down', 'ShiftLeft', 0);
+          emitKey('down', code, shift ? 1 : 0);
+          emitKey('up', code, 0);
+          if (shift) emitKey('up', 'ShiftLeft', 0);
+          return true;
+        },
+        text(value) {
+          if (!alive() || !value) return false;
+          return defaultTextSender(value) !== false;
+        },
+      };
+      queuedMove = null;
+      enqueue(async () => {
+        if (!alive()) return;
+        try {
+          await step(api);
+        } catch (error) {
+          console.warn('input sequence failed', error);
+        }
+      });
+      return true;
+    },
     queueMark: () => enqueueCount,
+    onBeforeKey(fn) {
+      beforeKeyListeners.add(fn);
+      return () => beforeKeyListeners.delete(fn);
+    },
     onReleaseAll(fn) {
       releaseListeners.add(fn);
       return () => releaseListeners.delete(fn);
