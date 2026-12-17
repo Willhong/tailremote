@@ -29,8 +29,22 @@ const STRINGS = {
     gameOffSub: '한글을 일반 키 입력으로 보냅니다. 메이플스토리에서는 a로 찍힙니다',
     frontNow: '지금 앞 화면',
     frontUnknown: '이 링크에서는 앞 화면을 알 수 없어 자동이 꺼짐과 같습니다. Mac은 :7444 링크를 쓰세요',
-    move: '이동키',
-    moveClose: '이동키 닫기',
+    move: '게임 모드',
+    moveClose: '게임 모드 닫기',
+    gameEdit: '편집',
+    gameDone: '완료',
+    gameAdd: '버튼 추가',
+    gameRemove: '빼기',
+    gamePickTitle: '게임 모드 버튼',
+    gamePickSub: '누르면 넣고, 다시 누르면 뺍니다',
+    gameShared: '모든 기기에 같이 저장됩니다',
+    gameLocal: '공유 저장소에 연결되지 않아 이 기기에만 저장됩니다',
+    gameGroupMods: '수정키',
+    gameGroupCommon: '자주 쓰는 키',
+    gameGroupLetters: '글자',
+    gameGroupDigits: '숫자',
+    gameGroupF: '기능키',
+    gameGroupSymbols: '기호',
     sentence: '문장',
     live: '한 글자씩',
     textBox: '입력',
@@ -61,8 +75,22 @@ const STRINGS = {
     gameOffSub: 'Type Hangul as key events. MapleStory shows them as "a"',
     frontNow: 'Front app now',
     frontUnknown: 'This link cannot see the front app, so Auto acts as Off. On a Mac use the :7444 link',
-    move: 'Move keys',
-    moveClose: 'Close move keys',
+    move: 'Game mode',
+    moveClose: 'Close game mode',
+    gameEdit: 'Edit',
+    gameDone: 'Done',
+    gameAdd: 'Add button',
+    gameRemove: 'Remove',
+    gamePickTitle: 'Game mode buttons',
+    gamePickSub: 'Tap to add, tap again to remove',
+    gameShared: 'Saved for every device',
+    gameLocal: 'Shared store unreachable; saved on this device only',
+    gameGroupMods: 'Modifiers',
+    gameGroupCommon: 'Common',
+    gameGroupLetters: 'Letters',
+    gameGroupDigits: 'Digits',
+    gameGroupF: 'Function keys',
+    gameGroupSymbols: 'Symbols',
     sentence: 'Sentence',
     live: 'Live',
     textBox: 'Type',
@@ -583,6 +611,110 @@ export class LiveTyper {
 }
 
 // ---------------------------------------------------------------------------
+// Game mode layout: arrows plus a user-chosen set of hold buttons. The set is
+// shared by every viewer device and host: /hkt-config.json names the store
+// (the macOS side door serves it; the Windows Web folder carries a copy) and
+// the last known layout is cached in this browser for offline use.
+
+const range = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+export const GAME_KEY_GROUPS = [
+  ['gameGroupMods', ['ShiftLeft', 'ControlLeft', 'AltLeft', 'MetaLeft']],
+  ['gameGroupCommon', ['Space', 'Enter', 'Escape', 'Tab', 'Backspace', 'Delete', 'Insert', 'Home', 'End', 'PageUp', 'PageDown']],
+  ['gameGroupLetters', range(26, (i) => 'Key' + String.fromCharCode(65 + i))],
+  ['gameGroupDigits', range(10, (i) => 'Digit' + ((i + 1) % 10))],
+  ['gameGroupF', range(12, (i) => 'F' + (i + 1))],
+  ['gameGroupSymbols', ['Minus', 'Equal', 'BracketLeft', 'BracketRight', 'Backslash', 'Semicolon', 'Quote', 'Comma', 'Period', 'Slash', 'Backquote']],
+];
+const GAME_KEY_SET = new Set(GAME_KEY_GROUPS.flatMap(([, codes]) => codes));
+export const DEFAULT_GAME_KEYS = ['AltLeft'];
+export const MAX_GAME_KEYS = 24;
+const KEY_LABELS = {
+  ShiftLeft: 'Shift', ControlLeft: 'Ctrl', AltLeft: 'Alt', MetaLeft: 'Cmd', Space: 'Space', Enter: 'Enter',
+  Escape: 'Esc', Tab: 'Tab', Backspace: '⌫', Delete: 'Del', Insert: 'Ins', Home: 'Home', End: 'End',
+  PageUp: 'PgUp', PageDown: 'PgDn', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
+  Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backquote: '`',
+};
+export function keyLabel(code) {
+  if (KEY_LABELS[code]) return KEY_LABELS[code];
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit\d$/.test(code)) return code.slice(5);
+  return code;
+}
+export function normalizeGameKeys(keys) {
+  if (!Array.isArray(keys)) return null;
+  return [...new Set(keys.filter((k) => GAME_KEY_SET.has(k)))].slice(0, MAX_GAME_KEYS);
+}
+
+export function createLayoutSync({ fetchImpl, storage, configUrl = '/hkt-config.json', base } = {}) {
+  const doFetch = fetchImpl || ((...args) => fetch(...args));
+  const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+  const CACHE = 'tailremote.hkt.gameLayout';
+  let urlPromise = null;
+  function cached() {
+    try {
+      const keys = normalizeGameKeys(JSON.parse(store?.getItem(CACHE) || 'null')?.keys);
+      if (keys) return keys;
+    } catch {}
+    return [...DEFAULT_GAME_KEYS];
+  }
+  function cache(keys) {
+    try {
+      store?.setItem(CACHE, JSON.stringify({ keys }));
+    } catch {}
+  }
+  function storeUrl() {
+    urlPromise ||= (async () => {
+      try {
+        const res = await doFetch(configUrl, { cache: 'no-store' });
+        if (!res.ok) return null;
+        const url = (await res.json())?.layoutStore;
+        return url ? new URL(url, base || location.href).href : null;
+      } catch {
+        return null;
+      }
+    })();
+    return urlPromise;
+  }
+  return {
+    cached,
+    // -> { keys, shared }: shared is false when the store is unreachable.
+    async pull() {
+      const url = await storeUrl();
+      if (!url) return { keys: cached(), shared: false };
+      try {
+        const res = await doFetch(url, { cache: 'no-store' });
+        if (!res.ok) throw new Error(String(res.status));
+        const keys = normalizeGameKeys((await res.json())?.keys);
+        if (!keys) return this.push(cached());
+        cache(keys);
+        return { keys, shared: true };
+      } catch {
+        return { keys: cached(), shared: false };
+      }
+    },
+    // Apply one change (add/remove) to the latest shared layout, so edits
+    // made on another device in the meantime are kept.
+    async update(change) {
+      const latest = await this.pull();
+      return this.push(change(latest.keys));
+    },
+    async push(keys) {
+      const clean = normalizeGameKeys(keys) || [];
+      cache(clean);
+      const url = await storeUrl();
+      if (!url) return { keys: clean, shared: false };
+      try {
+        const res = await doFetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: clean }) });
+        if (!res.ok) throw new Error(String(res.status));
+        return { keys: normalizeGameKeys((await res.json())?.keys) || clean, shared: true };
+      } catch {
+        return { keys: clean, shared: false };
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Settings stored per host in this browser.
 
 function loadSettings(hostKey) {
@@ -716,7 +848,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     button.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (current().viewOnly) return;
+      if (current().viewOnly || button.closest?.('#hktMovePad.editing')) return;
       try { button.setPointerCapture?.(e.pointerId); } catch {}
       held.press(owner(e), code);
     });
@@ -836,11 +968,10 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     setSheet(false);
   });
 
-  // --- Move pad (arrows + Alt without the soft keyboard) -------------------
+  // --- Game mode (arrows + user-chosen hold buttons) ------------------------
   const pad = el('div', { id: 'hktMovePad', role: 'group', 'aria-label': tr('move') });
   pad.hidden = true;
-  const alt = el('button', { type: 'button', class: 'hktPadKey hktPadAlt', 'aria-label': 'Alt', text: 'Alt' });
-  bindHold(alt, 'AltLeft');
+  const actions = el('div', { class: 'hktPadActions' });
   const cross = el('div', { class: 'hktPadCross' });
   for (const [code, label] of ARROWS) {
     const b = el('button', { type: 'button', class: 'hktPadKey', 'data-dir': code, 'aria-label': code.replace('Arrow', ''), text: label });
@@ -848,17 +979,112 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     cross.append(b);
   }
   const closePad = el('button', { type: 'button', class: 'hktPadClose', 'aria-label': tr('moveClose'), text: '×' });
-  pad.append(alt, closePad, cross);
+  const editPad = el('button', { type: 'button', class: 'hktPadEdit', 'aria-pressed': 'false', text: tr('gameEdit') });
+  const padTools = el('div', { class: 'hktPadTools' }, [editPad, closePad]);
+  const padNote = el('div', { class: 'hktPadNote', role: 'status' });
+  pad.append(actions, padTools, padNote, cross);
   viewer.append(pad);
+
+  const layoutSync = createLayoutSync();
+  const game = { keys: layoutSync.cached(), shared: null, editing: false };
+  const picker = el('div', { id: 'hktKeyPicker', role: 'dialog', 'aria-label': tr('gamePickTitle') });
+  picker.hidden = true;
+  viewer.append(picker);
+
+  function renderActions() {
+    held.releaseAll();
+    const nodes = game.keys.map((code) => {
+      const b = el('button', { type: 'button', class: 'hktPadKey hktPadAction' + (code === 'AltLeft' ? ' hktPadAlt' : ''), 'data-code': code, 'aria-label': keyLabel(code) });
+      b.append(el('span', { class: 'hktPadLabel', text: keyLabel(code) }));
+      if (game.editing) {
+        b.append(el('span', { class: 'hktPadRemove', 'aria-hidden': 'true', text: '−' }));
+        b.setAttribute('aria-label', keyLabel(code) + ' ' + tr('gameRemove'));
+        b.addEventListener('click', () => removeKey(code));
+      } else {
+        bindHold(b, code);
+      }
+      return b;
+    });
+    if (game.editing && game.keys.length < MAX_GAME_KEYS) {
+      const add = el('button', { type: 'button', class: 'hktPadKey hktPadAdd', 'aria-label': tr('gameAdd'), text: '+' });
+      add.addEventListener('click', () => setPicker(true));
+      nodes.push(add);
+    }
+    actions.replaceChildren(...nodes);
+    padNote.textContent = game.editing ? tr(game.shared === false ? 'gameLocal' : 'gameShared') : '';
+    padNote.classList.toggle('warn', game.editing && game.shared === false);
+    if (!picker.hidden) renderPicker();
+  }
+  function applyLayout({ keys, shared }) {
+    game.shared = shared;
+    if (keys.join() !== game.keys.join() || game.editing) {
+      game.keys = keys;
+      renderActions();
+    }
+  }
+  async function changeGameKeys(change) {
+    game.keys = normalizeGameKeys(change(game.keys)) || [];
+    renderActions();
+    applyLayout(await layoutSync.update(change));
+    renderActions();
+  }
+  const removeKey = (code) => changeGameKeys((keys) => keys.filter((k) => k !== code));
+  const addKey = (code) => changeGameKeys((keys) => (keys.includes(code) ? keys : [...keys, code]));
+  function renderPicker() {
+    const rows = [
+      el('div', { class: 'hktPickHead' }, [
+        el('span', { class: 'hktRowText' }, [el('span', { class: 'hktRowTitle', text: tr('gamePickTitle') }), el('span', { class: 'hktRowSub', text: tr('gamePickSub') })]),
+        (() => {
+          const done = el('button', { type: 'button', class: 'hktPickDone', text: tr('gameDone') });
+          done.addEventListener('click', () => setPicker(false));
+          return done;
+        })(),
+      ]),
+    ];
+    for (const [group, codes] of GAME_KEY_GROUPS) {
+      const grid = el('div', { class: 'hktPickGrid' });
+      for (const code of codes) {
+        const on = game.keys.includes(code);
+        const b = el('button', { type: 'button', 'data-code': code, 'aria-pressed': String(on), text: keyLabel(code) });
+        b.addEventListener('click', () => (on ? removeKey(code) : addKey(code)));
+        grid.append(b);
+      }
+      rows.push(el('div', { class: 'hktPickGroup', text: tr(group) }), grid);
+    }
+    picker.replaceChildren(...rows);
+  }
+  function setPicker(open) {
+    picker.hidden = !open;
+    if (open) renderPicker();
+  }
+  function setEditing(on) {
+    game.editing = on;
+    editPad.textContent = tr(on ? 'gameDone' : 'gameEdit');
+    editPad.setAttribute('aria-pressed', String(on));
+    pad.classList.toggle('editing', on);
+    if (!on) setPicker(false);
+    renderActions();
+  }
+  editPad.addEventListener('click', () => {
+    setEditing(!game.editing);
+    if (game.editing) layoutSync.pull().then(applyLayout);
+  });
+  renderActions();
+  for (const node of [picker]) node.addEventListener('pointerdown', (e) => e.stopPropagation());
 
   const moveButton = el('button', { id: 'hktMoveButton', type: 'button', class: 'touch-only', 'aria-label': tr('move'), 'aria-pressed': 'false' });
   moveButton.innerHTML =
-    '<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.75v12.5M1.75 8h12.5M8 1.75 6.25 3.5M8 1.75l1.75 1.75M8 14.25l-1.75-1.75M8 14.25l1.75-1.75M1.75 8 3.5 6.25M1.75 8 3.5 9.75M14.25 8 12.5 6.25M14.25 8l-1.75 1.75"/></svg>';
+    '<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 4.25h6.8a3.1 3.1 0 0 1 3.03 2.45l.8 3.75a1.9 1.9 0 0 1-3.3 1.65L10.6 10.6H5.4l-1.33 1.5a1.9 1.9 0 0 1-3.3-1.65l.8-3.75A3.1 3.1 0 0 1 4.6 4.25Z"/><path d="M4.75 6.5v2M3.75 7.5h2"/><circle cx="10.75" cy="6.9" r=".45" fill="currentColor"/><circle cx="11.9" cy="8.1" r=".45" fill="currentColor"/></svg>';
   moveButton.hidden = !touchViewer;
   viewer.append(moveButton);
 
   function setPad(open) {
-    if (!open) held.releaseAll();
+    if (!open) {
+      held.releaseAll();
+      if (game.editing) setEditing(false);
+    } else {
+      layoutSync.pull().then(applyLayout);
+    }
     pad.hidden = !open;
     document.body.classList.toggle('hkt-move-open', open);
     moveButton.setAttribute('aria-pressed', String(open));

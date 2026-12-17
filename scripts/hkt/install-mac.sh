@@ -2,6 +2,8 @@
 # Install the HKT fork viewer on a macOS TailRemote host as a side door on
 # https://<host>:7444. The signed TailRemote.app and its :7443 route stay as-is.
 # Usage: install-mac.sh <built-Web-dir> [public-host]
+# HKT_LAYOUT_STORE=<url> shares the game-mode layout with another host's
+# store (e.g. https://<mac>:7444/hkt/game-layout); unset = this Mac is the store.
 set -euo pipefail
 web_src="${1:?usage: install-mac.sh <built-Web-dir> [public-host]}"
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -24,7 +26,7 @@ else
   echo "  swiftc missing: Hangul key typing (두벌식) will be unavailable" >&2
 fi
 
-echo "[2/4] LaunchAgent $label (host $public_host)"
+echo "[2/4] LaunchAgent $label (host $public_host, layout store ${HKT_LAYOUT_STORE:-this Mac})"
 cat > "$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -34,6 +36,7 @@ cat > "$plist" <<PLIST
   <key>EnvironmentVariables</key><dict>
     <key>TR_PUBLIC_HOST</key><string>$public_host</string>
     <key>WEB_DIR</key><string>$app_dir/Web</string>
+    <key>HKT_LAYOUT_STORE</key><string>${HKT_LAYOUT_STORE:-}</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInputHarness } from './input-harness.mjs';
-import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE } from '../web/hkt-extras.js';
+import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS } from '../web/hkt-extras.js';
 
 test('joinJamo assembles loose compatibility jamo and keeps other text', () => {
   assert.equal(joinJamo('ㅎㅏㄴㄱㅡㄹ'), '한글');
@@ -427,4 +427,79 @@ test('text router hands everything to the key typer in keys mode', () => {
   const route = createTextRouter({ input, strategy: () => 'keys', keyTyper: { type: (t) => typed.push(t) } });
   route('hi 한글');
   assert.deepEqual(typed, ['hi 한글']);
+});
+
+// --- Game mode layout --------------------------------------------------------
+
+test('keyLabel names keys the way they appear on a keyboard', () => {
+  assert.equal(keyLabel('AltLeft'), 'Alt');
+  assert.equal(keyLabel('KeyZ'), 'Z');
+  assert.equal(keyLabel('Digit7'), '7');
+  assert.equal(keyLabel('F5'), 'F5');
+  assert.equal(keyLabel('ControlLeft'), 'Ctrl');
+});
+
+test('normalizeGameKeys drops unknown codes and duplicates and caps the count', () => {
+  assert.deepEqual(normalizeGameKeys(['AltLeft', 'KeyZ', 'KeyZ', 'Bogus', '../x']), ['AltLeft', 'KeyZ']);
+  assert.equal(normalizeGameKeys('AltLeft'), null);
+  const many = Array.from({ length: 30 }, (_, i) => 'Key' + String.fromCharCode(65 + (i % 26)));
+  assert.ok(normalizeGameKeys([...many, 'F1', 'F2', 'F3', 'F4', 'F5']).length <= MAX_GAME_KEYS);
+});
+
+function memoryStorage() {
+  const m = new Map();
+  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) };
+}
+function fakeLayoutServer({ storeUrl = 'https://studio.example:7444/hkt/game-layout', keys = null, down = false } = {}) {
+  const state = { keys, puts: [] };
+  const json = (status, body) => ({ ok: status < 300, status, json: async () => body });
+  const fetchImpl = async (url, opts = {}) => {
+    if (url === '/hkt-config.json') return storeUrl ? json(200, { layoutStore: storeUrl }) : json(404, {});
+    if (down) throw new Error('offline');
+    if (opts.method === 'PUT') {
+      const body = JSON.parse(opts.body);
+      state.puts.push(body.keys);
+      state.keys = body.keys;
+      return json(200, { keys: state.keys, rev: state.puts.length });
+    }
+    return json(200, { keys: state.keys, rev: 0 });
+  };
+  return { state, fetchImpl };
+}
+
+test('layout sync: two devices share one layout through the store', async () => {
+  const server = fakeLayoutServer({ keys: ['AltLeft'] });
+  const phone = createLayoutSync({ fetchImpl: server.fetchImpl, storage: memoryStorage(), base: 'https://pc.example:7443/' });
+  const tablet = createLayoutSync({ fetchImpl: server.fetchImpl, storage: memoryStorage(), base: 'https://mac.example:7444/' });
+  assert.deepEqual(await phone.pull(), { keys: ['AltLeft'], shared: true });
+  assert.deepEqual(await phone.push(['AltLeft', 'KeyZ']), { keys: ['AltLeft', 'KeyZ'], shared: true });
+  assert.deepEqual(await tablet.pull(), { keys: ['AltLeft', 'KeyZ'], shared: true });
+});
+
+test('layout sync: an empty store is seeded from this device', async () => {
+  const server = fakeLayoutServer({ keys: null });
+  const sync = createLayoutSync({ fetchImpl: server.fetchImpl, storage: memoryStorage(), base: 'https://pc.example/' });
+  assert.deepEqual(await sync.pull(), { keys: DEFAULT_GAME_KEYS, shared: true });
+  assert.deepEqual(server.state.puts, [DEFAULT_GAME_KEYS]);
+});
+
+test('layout sync: offline or no store keeps the cached layout and says it is not shared', async () => {
+  const storage = memoryStorage();
+  const offline = fakeLayoutServer({ down: true });
+  const sync = createLayoutSync({ fetchImpl: offline.fetchImpl, storage, base: 'https://pc.example/' });
+  assert.deepEqual(await sync.push(['KeyX']), { keys: ['KeyX'], shared: false });
+  assert.deepEqual(await sync.pull(), { keys: ['KeyX'], shared: false });
+  const none = createLayoutSync({ fetchImpl: fakeLayoutServer({ storeUrl: null }).fetchImpl, storage: memoryStorage() });
+  assert.deepEqual(await none.pull(), { keys: DEFAULT_GAME_KEYS, shared: false });
+});
+
+test('layout sync: an edit keeps buttons another device added meanwhile', async () => {
+  const server = fakeLayoutServer({ keys: ['AltLeft'] });
+  const phone = createLayoutSync({ fetchImpl: server.fetchImpl, storage: memoryStorage(), base: 'https://pc.example/' });
+  await phone.pull();
+  server.state.keys = ['AltLeft', 'KeyK']; // added elsewhere
+  const result = await phone.update((keys) => [...keys, 'KeyZ']);
+  assert.deepEqual(result.keys, ['AltLeft', 'KeyK', 'KeyZ']);
+  const removed = await phone.update((keys) => keys.filter((k) => k !== 'KeyZ'));
+  assert.deepEqual(removed.keys, ['AltLeft', 'KeyK']);
 });

@@ -120,7 +120,7 @@ check('move button visible on touch viewer', await page.isVisible('#hktMoveButto
 await shot('1-dock');
 await frames();
 
-log('[2/8] move pad chord: hold ArrowRight, tap Alt with a second finger');
+log('[2/8] game mode chord: hold ArrowRight, tap Alt with a second finger');
 await page.tap('#hktMoveButton');
 await sleep(300);
 check('move pad opens', await page.isVisible('#hktMovePad .hktPadCross'));
@@ -151,6 +151,59 @@ check('arrow stays down while finger holds', arrowDown && arrowUp && arrowUp.t -
 await page.tap('#hktMovePad .hktPadClose');
 await sleep(200);
 check('move pad closes', !(await page.isVisible('#hktMovePad .hktPadCross')));
+
+log('[2b/8] game mode: edit buttons, shared with another device');
+const storeUrl = await page.evaluate(() => fetch('/hkt-config.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((c) => (c?.layoutStore ? new URL(c.layoutStore, location.href).href : null)).catch(() => null));
+const readStore = () => page.evaluate((u) => fetch(u, { cache: 'no-store' }).then((r) => r.json()).then((d) => d.keys), storeUrl);
+check('this link knows the shared layout store', Boolean(storeUrl), storeUrl || 'no /hkt-config.json');
+if (storeUrl) {
+  const original = await readStore();
+  log('  store', storeUrl, 'keys', JSON.stringify(original));
+  await page.tap('#hktMoveButton');
+  await sleep(400);
+  await page.tap('#hktMovePad .hktPadEdit');
+  await sleep(200);
+  await frames();
+  const up = await center('#hktMovePad [data-dir="ArrowUp"]');
+  await page.touchscreen.tap(up.x, up.y);
+  await sleep(150);
+  check('editing: arrows send nothing', keyFrames(await frames()).length === 0);
+  check('editing: + button shown', await page.isVisible('#hktMovePad .hktPadAdd'));
+  await page.tap('#hktMovePad .hktPadAdd');
+  await sleep(200);
+  check('picker opens', await page.isVisible('#hktKeyPicker'));
+  const already = (original || []).includes('KeyZ');
+  if (!already) await page.tap('#hktKeyPicker [data-code="KeyZ"]');
+  await sleep(600);
+  await shot('2b-picker');
+  await page.tap('#hktKeyPicker .hktPickDone');
+  await sleep(150);
+  await shot('2b-editing');
+  const stored = await readStore();
+  check('added Z is saved to the shared store', stored?.includes('KeyZ'), JSON.stringify(stored));
+  // Another device: fresh browser storage, no stream (POSTs blocked).
+  const other = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, locale: 'ko-KR', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+  await other.route('**/api/**', (route) => (route.request().method() === 'GET' ? route.continue() : route.abort()));
+  const page2 = await other.newPage();
+  await page2.goto(url, { waitUntil: 'domcontentloaded' });
+  await page2.waitForSelector('#hktMoveButton', { state: 'attached', timeout: 15000 });
+  await page2.evaluate(() => document.getElementById('hktMoveButton').click());
+  await page2.waitForSelector('#hktMovePad .hktPadAction[data-code="KeyZ"]', { state: 'attached', timeout: 5000 }).catch(() => {});
+  const otherKeys = await page2.evaluate(() => [...document.querySelectorAll('#hktMovePad .hktPadAction')].map((b) => b.dataset.code));
+  check('another device shows the same game buttons', otherKeys.join() === stored.join(), otherKeys.join());
+  await other.close();
+  if (!already) {
+    await page.tap('#hktMovePad .hktPadAction[data-code="KeyZ"]');
+    await sleep(600);
+  }
+  const restored = await readStore();
+  check('removing Z takes it out of the shared layout', already || !restored?.includes('KeyZ'), JSON.stringify(restored));
+  await page.tap('#hktMovePad .hktPadEdit');
+  await sleep(150);
+  await page.tap('#hktMovePad .hktPadClose');
+  await sleep(200);
+  await frames();
+}
 
 log('[3/8] soft keyboard bar');
 await page.tap('#dockKeyboard');

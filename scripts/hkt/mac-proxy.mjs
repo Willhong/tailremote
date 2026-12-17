@@ -7,7 +7,9 @@
 // Tailscale's X-Forwarded-For and identity headers pass through unchanged.
 //
 // Env: TR_PUBLIC_HOST (e.g. mac-studio.tail29b79c.ts.net), WEB_DIR,
-//      LISTEN_PORT (17582), TR_PORT (17581), TR_SERVE_PORT (7443).
+//      LISTEN_PORT (17582), TR_PORT (17581), TR_SERVE_PORT (7443),
+//      HKT_LAYOUT_STORE (game-mode layout URL shared by every viewer; default
+//      is this proxy's own /hkt/game-layout).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,6 +28,41 @@ const hostAuthority = `${publicHost}:${servePort}`;
 const hostOrigin = `https://${hostAuthority}`;
 const OVERRIDES = { '/app.js': 'text/javascript', '/style.css': 'text/css' };
 const INPUT_SOURCE_TOOL = path.join(path.dirname(webDir), 'inputsource');
+const LAYOUT_FILE = path.join(path.dirname(webDir), 'game-layout.json');
+const layoutStore = process.env.HKT_LAYOUT_STORE || '/hkt/game-layout';
+// Pages from any host on the same tailnet (…<tailnet>.ts.net) may read and
+// write the shared game-mode layout.
+const tailnetSuffix = publicHost.slice(publicHost.indexOf('.'));
+const tailnetOrigin = new RegExp('^https://[a-z0-9-]+' + tailnetSuffix.replace(/[.]/g, '\\.') + '(:\\d+)?$', 'i');
+
+function readLayout() {
+  try {
+    return JSON.parse(fs.readFileSync(LAYOUT_FILE, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+function writeLayout(body) {
+  const keys = Array.isArray(body?.keys) ? body.keys : null;
+  if (!keys || keys.length > 32 || !keys.every((k) => typeof k === 'string' && /^[A-Za-z0-9]{1,24}$/.test(k))) return null;
+  const previous = readLayout();
+  const layout = { keys: [...new Set(keys)], rev: (previous?.rev || 0) + 1, updatedAt: new Date().toISOString() };
+  const tmp = LAYOUT_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(layout));
+  fs.renameSync(tmp, LAYOUT_FILE);
+  return layout;
+}
+function corsHeaders(req) {
+  const origin = req.headers.origin;
+  if (!origin || !tailnetOrigin.test(origin)) return {};
+  return {
+    'access-control-allow-origin': origin,
+    'access-control-allow-methods': 'GET, PUT, OPTIONS',
+    'access-control-allow-headers': 'content-type',
+    'access-control-max-age': '600',
+    vary: 'Origin',
+  };
+}
 
 // Current / select keyboard input source, so the viewer can type Hangul as
 // real 2-set key presses through the Korean IME (works in fields that refuse
@@ -81,8 +118,8 @@ function readJson(req, limit = 4096) {
     });
   });
 }
-function sendJson(res, status, value) {
-  res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+function sendJson(res, status, value, extra = {}) {
+  res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...extra });
   res.end(JSON.stringify(value));
 }
 
@@ -118,6 +155,27 @@ const server = http.createServer((req, res) => {
       res.end(body);
     });
     return;
+  }
+  if (pathname === '/hkt-config.json' && req.method === 'GET') {
+    return sendJson(res, 200, { layoutStore });
+  }
+  if (pathname === '/hkt/game-layout') {
+    const cors = corsHeaders(req);
+    const allowed = !req.headers.origin || req.headers.origin === `https://${req.headers.host}` || cors['access-control-allow-origin'];
+    if (req.method === 'OPTIONS') {
+      res.writeHead(allowed ? 204 : 403, cors);
+      return res.end();
+    }
+    if (req.method === 'GET') return sendJson(res, 200, readLayout() || { keys: null, rev: 0 }, cors);
+    if (req.method === 'PUT') {
+      // A write: only pages served from this tailnet.
+      if (!req.headers.origin || !allowed) return sendJson(res, 403, { error: 'origin' });
+      readJson(req).then((body) => {
+        const saved = writeLayout(body);
+        sendJson(res, saved ? 200 : 400, saved || { error: 'keys' }, cors);
+      });
+      return;
+    }
   }
   if (pathname === '/hkt/input-source') {
     if (req.method === 'GET') {

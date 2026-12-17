@@ -6,9 +6,9 @@ This fork of [LewisOrton/tailremote](https://github.com/LewisOrton/tailremote) a
 
 | Feature | Where | Behavior |
 |---|---|---|
-| Move keys | Dock button left of the mouse dock (touch) | Shows the arrow keys and Alt without the soft keyboard. A key stays down while a finger holds it. Two fingers can chord, for example an arrow plus Alt. |
+| Game mode (게임 모드) | Dock button left of the mouse dock (touch) | Shows the arrow keys plus a set of hold buttons without the soft keyboard (default: Alt). A key stays down while a finger holds it; two fingers can chord, for example an arrow plus Alt. **편집** shows − on each button (tap to remove) and a + button that opens a key picker (modifiers, common keys, letters, digits, F1–F12, symbols; up to 24). The set is the same on every viewer device and host: each link's `/hkt-config.json` names one shared store (`GET/PUT /hkt/game-layout` on a macOS side door). Each edit is applied to the latest stored set, so an edit on another device in the meantime is kept. Without the store the set is kept in this browser and the edit screen says so. |
 | Held keys in the key bar | Soft-keyboard bar | The arrows and Alt are held while touched instead of being one-shot taps or sticky. Ctrl, Shift and ⌘ stay sticky for the next key. |
-| Minimum tap | Move keys and key bar | Every held key stays down at least 60 ms, so games that poll once per frame do not miss a quick tap. |
+| Minimum tap | Game mode and key bar | Every held key stays down at least 60 ms, so games that poll once per frame do not miss a quick tap. |
 | Navigation row | Soft-keyboard bar | Adds Home, End, PgUp, PgDn, Backspace, Enter and an 입력 (Type) button that opens the text box. |
 | Text box: 한 글자씩 (Live), default | Key bar → 입력 | Each character is sent as soon as the keyboard finishes it. A syllable that is still being composed stays local. A trailing loose jamo waits 450 ms because it may still move to the next syllable. Edits in the box become Backspaces plus the new text on the remote side. Backspace on an empty box and Enter go straight to the remote. The box clears itself after 3.5 s idle. |
 | Text box: 문장 (Sentence) | Text box → 문장 | Type and edit a whole sentence, then press Send to send it once. Loose Hangul jamo (ㅎㅏㄴ) from some Android keyboards are joined into syllables. Up to 2,048 characters. The chosen mode is remembered per host. |
@@ -22,7 +22,7 @@ Why game Hangul input exists: the macOS host types text as key code 0 with a Uni
 
 ## Code
 
-- `web/hkt-extras.js`: all fork UI and logic (held keys, move pad, text box, settings, Hangul routing, jamo assembly).
+- `web/hkt-extras.js`: all fork UI and logic (held keys, game mode and its shared layout, text box, settings, Hangul routing, jamo assembly).
 - `web/input.js`, `web/input-touch.js`, `web/mobile-ui.js`, `web/app.js`: small hooks marked `HKT fork`.
 - `web/style.css`: one appended `HKT fork` section.
 - `tests/hkt-extras.test.mjs`: unit tests. `scripts/hkt/e2e-live.mjs`: a live check against a running host. It runs as a phone-sized Chrome, captures input frames and clipboard writes, and does not forward them.
@@ -48,6 +48,7 @@ The script does three things:
 
 How the proxy works:
 - It serves the two fork files itself and forwards everything else to the host on `127.0.0.1:17581`.
+- It serves `/hkt-config.json` (`{"layoutStore": $HKT_LAYOUT_STORE or "/hkt/game-layout"}`) and the shared game-mode layout `GET/PUT /hkt/game-layout`, stored in `game-layout.json` next to the proxy. Pages from any `*.<tailnet>.ts.net` origin may read it with CORS; a PUT needs such an Origin (others get 403). Pick one Mac as the store and install the others with `HKT_LAYOUT_STORE=https://<that-mac>:7444/hkt/game-layout`. For Windows, build with the same `HKT_LAYOUT_STORE` so `build-web.sh` writes `hkt-config.json` into the Web folder, and copy it with the other files.
 - It answers `GET /hkt/input-source` (current source ID) and `POST /hkt/input-source {"id"}` (select; only from its own `:7444` origin, otherwise 403). A long-lived helper (`inputsource serve`, compiled from `scripts/hkt/inputsource.swift` by the installer) does the switching. Apps pick up a CJK input method change only when they are activated, so after each select the helper focuses a tiny transparent window for about 30 ms and hands focus back to the app in front (the `macism` trick). A switch takes about 80 ms.
 - It rewrites `Host` to the host's `:7443` authority. It rewrites `Origin` only when the request comes from its own `:7444` origin. Requests from any other site still get the host's 403.
 - The official `https://<host>:7443` keeps working.
