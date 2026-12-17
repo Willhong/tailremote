@@ -2554,3 +2554,7 @@ body.hkt-move-open #dockKeyboard {
   font-size: 18px;
   line-height: 1;
 }
+/* Window view crops the stream to the chosen window; keep the rest black. */
+body.hkt-window-mode #stage {
+  background: #000;
+}

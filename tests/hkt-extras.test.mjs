@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInputHarness } from './input-harness.mjs';
-import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect } from '../web/hkt-extras.js';
+import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect, cropInset } from '../web/hkt-extras.js';
 
 test('joinJamo assembles loose compatibility jamo and keeps other text', () => {
   assert.equal(joinJamo('ㅎㅏㄴㄱㅡㄹ'), '한글');
@@ -531,4 +531,10 @@ test('zoomForRect fits the window in the viewport and centres it', () => {
   // Already zoomed 2x: base size is frame / scale.
   const again = zoomForRect({ left: -195, top: 202, width: 780, height: 438.75 }, viewport, 2, { x: 0, y: 0, w: 0.25, h: 0.25 }, 1);
   assert.equal(again.scale, 4);
+});
+
+test('cropInset keeps only the window rectangle of the video', () => {
+  assert.equal(cropInset({ x: 0.25, y: 0.1, w: 0.5, h: 0.6 }), 'inset(10.000% 25.000% 30.000% 25.000%)');
+  assert.equal(cropInset({ x: 0, y: 0, w: 1, h: 1 }), 'inset(0.000% 0.000% 0.000% 0.000%)');
+  assert.equal(cropInset(null), '');
 });

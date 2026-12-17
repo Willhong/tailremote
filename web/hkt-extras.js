@@ -773,6 +773,13 @@ export function zoomForRect(frame, viewport, scale, rect, margin = 0.96) {
   };
 }
 
+// CSS clip-path that keeps only `rect` (fractions of the stream) of the video.
+export function cropInset(rect) {
+  if (!rect) return '';
+  const pct = (v) => Math.max(0, Math.min(100, v * 100)).toFixed(3) + '%';
+  return 'inset(' + [rect.y, 1 - rect.x - rect.w, 1 - rect.y - rect.h, rect.x].map(pct).join(' ') + ')';
+}
+
 const sameRect = (a, b) => a && b && ['x', 'y', 'w', 'h'].every((k) => Math.abs(a[k] - b[k]) < 0.003);
 
 // ---------------------------------------------------------------------------
@@ -1061,13 +1068,21 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
       .then((res) => (windowButton.hidden = !res.ok))
       .catch(() => {});
   }
+  const screen = document.getElementById('screen');
   function zoomToWindow(rect) {
-    const plan = zoomForRect(zoom.frame, zoom.viewport, zoom.scale, rect);
+    const plan = zoomForRect(zoom.frame, zoom.viewport, zoom.scale, rect, 1);
     if (!plan) return false;
     zoom.zoomAt(plan.scale, plan.anchor, plan.target);
+    if (screen) screen.style.clipPath = cropInset(rect);
     win.rect = rect;
     return true;
   }
+  let refitTimer = null;
+  window.addEventListener('resize', () => {
+    if (!win.rect) return;
+    clearTimeout(refitTimer);
+    refitTimer = setTimeout(() => win.rect && zoomToWindow(win.rect), 150);
+  });
   function paintWindowBadge(note) {
     windowBadge.replaceChildren();
     if (note) {
@@ -1089,6 +1104,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     clearInterval(win.timer);
     win.timer = null;
     win.target = win.rect = null;
+    if (screen) screen.style.clipPath = '';
     if (zoom?.frame && zoom.viewport) {
       const vp = zoom.viewport;
       const mid = { x: vp.left + vp.width / 2, y: vp.top + vp.height / 2 };

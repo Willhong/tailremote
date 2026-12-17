@@ -227,11 +227,22 @@ if (!windowsOk) {
     await sleep(700);
     const zoomed = await scaleOf();
     check('picking a window brings it forward and zooms to it', focusPosts.length === 1 && zoomed >= 1 && (await page.isVisible('#hktWindowBadge')), `focus=${JSON.stringify(focusPosts)} scale=${zoomed.toFixed(2)}`);
+    const crop = await page.evaluate(() => {
+      const v = document.querySelector('video');
+      const m = /inset\(([\d.]+)% ([\d.]+)% ([\d.]+)% ([\d.]+)%\)/.exec(v.style.clipPath || '');
+      if (!m) return null;
+      const [t, r, b, l] = m.slice(1).map(Number);
+      const box = v.getBoundingClientRect();
+      const shown = { left: box.left + (box.width * l) / 100, right: box.right - (box.width * r) / 100, top: box.top + (box.height * t) / 100, bottom: box.bottom - (box.height * b) / 100 };
+      const vw = innerWidth, vh = innerHeight;
+      return { clip: v.style.clipPath, fillW: (shown.right - shown.left) / vw, fillH: (shown.bottom - shown.top) / vh, inside: shown.left >= -1 && shown.top >= -1 && shown.right <= vw + 1 && shown.bottom <= vh + 1 };
+    });
+    check('only the chosen window is shown (rest cropped) and it fills the screen', Boolean(crop && crop.inside && Math.max(crop.fillW, crop.fillH) > 0.97), JSON.stringify(crop));
     await shot('2c-window-mode');
     await frames();
     await page.tap('#hktWindowBadge .hktWindowExit');
     await sleep(400);
-    check('exit returns to the whole screen', (await scaleOf()) === 1 && !(await page.isVisible('#hktWindowBadge')), String(await scaleOf()));
+    check('exit returns to the whole screen', (await scaleOf()) === 1 && !(await page.isVisible('#hktWindowBadge')) && (await page.evaluate(() => document.querySelector('video').style.clipPath)) === '', String(await scaleOf()));
     check('window mode sends no input to the host', keyFrames(await frames()).length === 0);
   }
   await page.unroute('**/hkt/windows/focus');
