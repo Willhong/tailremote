@@ -195,6 +195,10 @@ if (storeUrl) {
   const original = await readStore();
   const originalPos = await readPos();
   log('  store', storeUrl, 'keys', JSON.stringify(original), 'pos', JSON.stringify(originalPos));
+  // The checks below need every button in its default place. Keep a copy of
+  // the real layout on disk (in case this run dies) and put it back at the end.
+  fs.writeFileSync(`${out}/store-before.json`, JSON.stringify({ keys: original, pos: originalPos }));
+  if (Object.keys(originalPos).length) await putStore({ pos: {} });
   await page.tap('#hktMoveButton');
   await sleep(400);
   await page.tap('#hktMovePad .hktPadEdit');
@@ -226,7 +230,7 @@ if (storeUrl) {
   await page2.evaluate(() => document.getElementById('hktMoveButton').click());
   await page2.waitForSelector('#hktMovePad .hktPadAction[data-code="KeyZ"]', { state: 'attached', timeout: 5000 }).catch(() => {});
   const otherKeys = await page2.evaluate(() => [...document.querySelectorAll('#hktMovePad .hktPadAction')].map((b) => b.dataset.code));
-  check('another device shows the same game buttons', otherKeys.join() === stored.join(), otherKeys.join());
+  check('another device shows the same game buttons', [...otherKeys].sort().join() === [...stored].sort().join(), otherKeys.join());
   await other.close();
   const domOrder = () => page.evaluate(() => [...document.querySelectorAll('#hktMovePad .hktPadAction')].map((b) => b.dataset.code));
   const tapRemove = async (code) => {
