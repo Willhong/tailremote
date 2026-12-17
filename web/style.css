@@ -2266,3 +2266,24 @@ body.hkt-move-open #dockKeyboard {
   font-weight: 650;
   pointer-events: none;
 }
+#hktComposer .hktModes {
+  flex: none;
+  display: flex;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+#hktComposer .hktModes .hktModeBtn {
+  height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(244, 244, 245, 0.72);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+#hktComposer .hktModes .hktModeBtn[aria-pressed='true'] {
+  background: rgba(59, 130, 246, 0.42);
+  color: #fff;
+}

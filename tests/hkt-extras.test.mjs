@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInputHarness } from './input-harness.mjs';
-import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter } from '../web/hkt-extras.js';
+import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper } from '../web/hkt-extras.js';
 
 test('joinJamo assembles loose compatibility jamo and keeps other text', () => {
   assert.equal(joinJamo('ㅎㅏㄴㄱㅡㄹ'), '한글');
@@ -217,4 +217,73 @@ test('text router merges Hangul typed while a paste waits and spaces pastes apar
   releaseWait();
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(calls.slice(2), [['paste', 'ControlLeft'], ['payload', '녕하세요']]);
+});
+
+test('changeSince returns Backspaces for the changed tail and the new suffix', () => {
+  assert.deepEqual(changeSince('', '한'), { erase: 0, text: '한' });
+  assert.deepEqual(changeSince('한', '한글'), { erase: 0, text: '글' });
+  assert.deepEqual(changeSince('하', '한'), { erase: 1, text: '한' });
+  assert.deepEqual(changeSince('한글', '한'), { erase: 1, text: '' });
+});
+
+function liveHarness() {
+  const clock = fakeClock();
+  const sent = [];
+  let value = '';
+  const typer = new LiveTyper({
+    getValue: () => value,
+    setValue: (v) => { value = v; },
+    sendText: (t) => sent.push('text:' + t),
+    keyTap: (c) => sent.push('key:' + c),
+    ...clock,
+  });
+  return { clock, sent, typer, set: (v) => { value = v; }, get value() { return value; } };
+}
+
+test('LiveTyper sends each committed syllable as soon as it is typed', () => {
+  const h = liveHarness();
+  h.set('한');
+  h.typer.sync(true);
+  h.set('한글');
+  h.typer.sync(true);
+  assert.deepEqual(h.sent, ['text:한', 'text:글']);
+});
+
+test('LiveTyper holds a trailing loose jamo until the next input or 450 ms', () => {
+  const h = liveHarness();
+  for (const v of ['ㅎ', 'ㅎㅏ', 'ㅎㅏㄴ']) {
+    h.set(v);
+    h.typer.sync(true);
+  }
+  assert.deepEqual(h.sent, [], 'the last syllable can still change, so nothing is sent yet');
+  h.set('ㅎㅏㄴㄱㅡ');
+  h.typer.sync(true);
+  assert.deepEqual(h.sent, ['text:한'], 'the previous syllable is final once the next one starts');
+  h.clock.advance(450);
+  assert.deepEqual(h.sent, ['text:한', 'text:그'], 'a pause sends the last syllable');
+});
+
+test('LiveTyper erases on the remote side when the box is edited', () => {
+  const h = liveHarness();
+  h.set('abc');
+  h.typer.sync();
+  h.set('ab');
+  h.typer.sync(true);
+  h.set('abx');
+  h.typer.sync(true);
+  assert.deepEqual(h.sent, ['text:abc', 'key:Backspace', 'text:x']);
+});
+
+test('LiveTyper waits while the IME composes and clears the box after a pause', () => {
+  const h = liveHarness();
+  h.typer.composing = true;
+  h.set('한');
+  h.typer.sync(true);
+  assert.deepEqual(h.sent, []);
+  h.typer.composing = false;
+  h.typer.sync();
+  assert.deepEqual(h.sent, ['text:한']);
+  h.clock.advance(3500);
+  assert.equal(h.value, '');
+  assert.equal(h.typer.committed, '');
 });

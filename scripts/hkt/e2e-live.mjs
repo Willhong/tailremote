@@ -138,7 +138,7 @@ const bar = await page.evaluate(() => ({
   nav: [...document.querySelectorAll('#keyBar .hktNavRow button')].map((b) => b.textContent),
   holds: [...document.querySelectorAll('#keyBar [data-hkt-hold]')].map((b) => b.getAttribute('data-hkt-hold')),
 }));
-check('key bar shows navigation row', bar.visible && bar.nav.join(',') === '문장,Home,End,PgUp,PgDn,⌫,⏎', bar.nav.join(','));
+check('key bar shows navigation row', bar.visible && bar.nav.join(',') === '입력,Home,End,PgUp,PgDn,⌫,⏎', bar.nav.join(','));
 check('key bar arrows and Alt are hold keys', ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'AltLeft'].every((c) => bar.holds.includes(c)), bar.holds.join(','));
 await shot('3-keybar');
 await frames();
@@ -155,11 +155,48 @@ await sleep(150);
 const homeFrames = keyFrames(await frames()).map((k) => k.a + ':' + k.c);
 check('Home key sends a tap', homeFrames.join(' ') === 'down:Home up:Home', homeFrames.join(' '));
 
-log('[4/8] sentence box with loose jamo');
+log('[4/8] text box: live (한 글자씩) then sentence');
 await page.tap('#keyBar .hktSentenceKey');
 await sleep(300);
-check('sentence box opens', await page.isVisible('#hktComposer textarea'));
+check('text box opens in live mode', await page.isVisible('#hktComposer textarea') && (await page.getAttribute('#hktComposer [data-mode="live"]', 'aria-pressed')) === 'true');
+await frames();
+const ime = async (steps, commit) => {
+  for (const t of steps) {
+    await cdp.send('Input.imeSetComposition', { text: t, selectionStart: t.length, selectionEnd: t.length });
+    await sleep(40);
+  }
+  await cdp.send('Input.insertText', { text: commit });
+  await sleep(120);
+};
+await ime(['ㅎ', '하', '한'], '한');
+const afterFirst = (await frames()).filter((f) => f.type === 'text').map((f) => f.text);
+check('live: a syllable is sent as soon as the IME commits it', afterFirst.join('|') === '한', afterFirst.join('|'));
+await cdp.send('Input.imeSetComposition', { text: 'ㄱ', selectionStart: 1, selectionEnd: 1 });
+await sleep(150);
+const whileComposing = (await frames()).filter((f) => f.type === 'text');
+check('live: nothing is sent while the IME is still composing', whileComposing.length === 0, JSON.stringify(whileComposing));
+await cdp.send('Input.imeSetComposition', { text: '그', selectionStart: 1, selectionEnd: 1 });
+await cdp.send('Input.imeSetComposition', { text: '글', selectionStart: 1, selectionEnd: 1 });
+await cdp.send('Input.insertText', { text: '글' });
+await sleep(120);
+await page.keyboard.type('ab', { delay: 60 });
+await sleep(150);
+await shot('4-live');
+const liveText = (await frames()).filter((f) => f.type === 'text').map((f) => f.text);
+check('live: next syllable and Latin letters go one by one', liveText.join('|') === '글|a|b', liveText.join('|'));
+await page.keyboard.press('Backspace');
+await sleep(150);
+await page.keyboard.press('Enter');
+await sleep(150);
+const edits = keyFrames(await frames()).map((k) => k.a + ':' + k.c);
+check('live: Backspace and Enter in the box reach the remote', edits.join(' ') === 'down:Backspace up:Backspace down:Enter up:Enter', edits.join(' '));
+await page.tap('#hktComposer [data-mode="sentence"]');
+await sleep(150);
+check('switching to sentence mode shows Send', await page.isVisible('#hktComposer .hktComposerSend'));
+await frames();
 await page.fill('#hktComposer textarea', 'ㅎㅏㄴㄱㅡㄹ abc');
+const sentBeforeSend = (await frames()).length;
+check('sentence: typing sends nothing until Send', sentBeforeSend === 0, `${sentBeforeSend} frames`);
 await shot('4-sentence');
 await page.tap('#hktComposer .hktComposerSend');
 await sleep(200);
@@ -178,6 +215,7 @@ await sleep(100);
 await shot('5-settings');
 await page.evaluate(() => document.getElementById('hktControlsButton').click());
 await page.evaluate(() => { document.getElementById('hktComposer').hidden = false; });
+await page.evaluate(() => document.querySelector('#hktComposer [data-mode="sentence"]').click());
 await page.fill('#hktComposer textarea', '안녕 hi');
 await page.evaluate(() => document.querySelector('#hktComposer .hktComposerSend').click());
 await sleep(1200);

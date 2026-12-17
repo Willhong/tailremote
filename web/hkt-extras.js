@@ -21,7 +21,10 @@ const STRINGS = {
     move: '이동키',
     moveClose: '이동키 닫기',
     sentence: '문장',
+    live: '한 글자씩',
+    textBox: '입력',
     sentencePlaceholder: '한글·문장을 입력한 뒤 보내기',
+    livePlaceholder: '입력하는 대로 한 글자씩 보냅니다',
     send: '보내기',
     close: '닫기',
     tooLong: '한 번에 2,048자까지 보낼 수 있어요',
@@ -38,8 +41,11 @@ const STRINGS = {
     gameHangulSub: 'Send Hangul as a paste. Back-to-back pastes wait about 2.4 s',
     move: 'Move keys',
     moveClose: 'Close move keys',
-    sentence: 'Text',
+    sentence: 'Sentence',
+    live: 'Live',
+    textBox: 'Type',
     sentencePlaceholder: 'Type a sentence, then send',
+    livePlaceholder: 'Each character is sent as you type',
     send: 'Send',
     close: 'Close',
     tooLong: 'Up to 2,048 characters at a time',
@@ -265,6 +271,72 @@ export function createTextRouter({ input, getHost, isEnabled, gapMs = GAME_PASTE
 }
 
 // ---------------------------------------------------------------------------
+// Live typing: send each finished character as soon as the IME commits it.
+// IMEs may rewrite the previous syllable or word, so only the changed suffix
+// is sent, after Backspaces for the characters that changed.
+
+export function changeSince(previous, next) {
+  const a = Array.from(previous.normalize('NFC'));
+  const b = Array.from(next.normalize('NFC'));
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  return { erase: a.length - i, text: b.slice(i).join('') };
+}
+
+const endsInJamo = /[ㄱ-ㅎㅏ-ㅣ]$/u;
+
+export class LiveTyper {
+  constructor({ getValue, setValue, sendText, keyTap, jamoWaitMs = 450, scrubMs = 3500, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (t) => clearTimeout(t) }) {
+    Object.assign(this, { getValue, setValue, sendText, keyTap, jamoWaitMs, scrubMs, setTimer, clearTimer });
+    this.committed = '';
+    this.composing = false;
+    this.jamoTimer = null;
+    this.scrubTimer = null;
+  }
+
+  sync(waitForJamo = false) {
+    if (this.composing) return;
+    const raw = this.getValue();
+    let next = joinJamo(raw);
+    this.clearTimer(this.jamoTimer);
+    if (waitForJamo && endsInJamo.test(raw)) {
+      // A final consonant may still move to the next syllable. Keep the last
+      // syllable local until the next input or a short pause.
+      this.clearTimer(this.scrubTimer);
+      this.jamoTimer = this.setTimer(() => this.sync(), this.jamoWaitMs);
+      const stable = Array.from(next).slice(0, -1).join('');
+      if (this.committed.startsWith(stable)) return;
+      next = stable;
+    }
+    const { erase, text } = changeSince(this.committed, next);
+    if (!erase && !text) return;
+    for (let i = 0; i < erase; i++) this.keyTap('Backspace');
+    if (text) this.sendText(text);
+    this.committed = next;
+    // Android invalidates its input connection when script rewrites the
+    // field, so the field is only emptied after the user pauses.
+    this.clearTimer(this.scrubTimer);
+    this.scrubTimer = this.setTimer(() => {
+      if (!this.composing) this.clear();
+    }, this.scrubMs);
+  }
+
+  flush() {
+    this.composing = false;
+    this.sync();
+    this.clear();
+  }
+
+  clear() {
+    this.committed = '';
+    this.clearTimer(this.jamoTimer);
+    this.clearTimer(this.scrubTimer);
+    this.composing = false;
+    this.setValue('');
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Settings stored per host in this browser.
 
 function loadSettings(hostKey) {
@@ -274,9 +346,10 @@ function loadSettings(hostKey) {
       viewOnly: Boolean(raw.viewOnly),
       speed: Number.isFinite(raw.speed) ? Math.min(3, Math.max(0.4, raw.speed)) : 1,
       gameHangul: Boolean(raw.gameHangul),
+      typing: raw.typing === 'sentence' ? 'sentence' : 'live',
     };
   } catch {
-    return { viewOnly: false, speed: 1, gameHangul: false };
+    return { viewOnly: false, speed: 1, gameHangul: false, typing: 'live' };
   }
 }
 
@@ -309,7 +382,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   const viewer = document.getElementById('viewer') || document.body;
   const hostKey = () => getHost?.()?.name || 'default';
   let settingsKey = null;
-  let settings = { viewOnly: false, speed: 1, gameHangul: false };
+  let settings = { viewOnly: false, speed: 1, gameHangul: false, typing: 'live' };
   const current = () => {
     const key = hostKey();
     if (key !== settingsKey) {
@@ -482,13 +555,56 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     sync();
   }
 
-  // --- Sentence composer ----------------------------------------------------
-  const field = el('textarea', { rows: '1', maxlength: String(MAX_SENTENCE), autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: tr('sentencePlaceholder'), 'aria-label': tr('sentence') });
+  // --- Text box: live (한 글자씩) or sentence (문장) -----------------------
+  // Live mode keeps a zero-width guard character so Backspace on an empty
+  // box still produces an input event that can be forwarded.
+  const GUARD = '\u200b';
+  const field = el('textarea', { rows: '1', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': tr('textBox') });
+  const liveBtn = el('button', { type: 'button', class: 'hktModeBtn', 'data-mode': 'live', text: tr('live') });
+  const sentenceBtn = el('button', { type: 'button', class: 'hktModeBtn', 'data-mode': 'sentence', text: tr('sentence') });
+  const modes = el('div', { class: 'hktModes', role: 'group' }, [liveBtn, sentenceBtn]);
   const sendBtn = el('button', { type: 'button', class: 'hktComposerSend', text: tr('send') });
   const closeBtn = el('button', { type: 'button', class: 'hktComposerClose', 'aria-label': tr('close'), text: '×' });
-  const composer = el('div', { id: 'hktComposer', role: 'group', 'aria-label': tr('sentence') }, [field, sendBtn, closeBtn]);
+  const composer = el('div', { id: 'hktComposer', role: 'group', 'aria-label': tr('textBox') }, [modes, field, sendBtn, closeBtn]);
   composer.hidden = true;
   viewer.append(composer);
+
+  const isLive = () => current().typing === 'live';
+  const fieldText = () => (field.value.startsWith(GUARD) ? field.value.slice(1) : field.value);
+  const live = new LiveTyper({
+    getValue: fieldText,
+    setValue: (text) => {
+      field.value = isLive() ? GUARD + text : text;
+      try { field.setSelectionRange(field.value.length, field.value.length); } catch {}
+    },
+    sendText: (text) => input.sendText(text),
+    keyTap: (code) => input.keyTap(code),
+  });
+  let draft = '';
+
+  function paintMode() {
+    const liveMode = isLive();
+    liveBtn.setAttribute('aria-pressed', String(liveMode));
+    sentenceBtn.setAttribute('aria-pressed', String(!liveMode));
+    sendBtn.hidden = liveMode;
+    field.placeholder = liveMode ? tr('livePlaceholder') : tr('sentencePlaceholder');
+    field.maxLength = liveMode ? MAX_SENTENCE + 1 : MAX_SENTENCE;
+  }
+  function setMode(mode) {
+    if (current().typing === mode) return;
+    if (isLive()) {
+      live.flush();
+      update({ typing: mode });
+      field.value = draft;
+      draft = '';
+    } else {
+      draft = field.value;
+      update({ typing: mode });
+      live.clear();
+    }
+    paintMode();
+    field.focus({ preventScroll: true });
+  }
 
   const placeComposer = () => {
     const vv = window.visualViewport;
@@ -501,12 +617,16 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   function openComposer() {
     if (current().viewOnly) return;
     composer.hidden = false;
+    paintMode();
+    if (isLive()) live.clear();
     placeComposer();
     field.focus({ preventScroll: true });
     setTimeout(placeComposer, 120);
   }
   function closeComposer() {
+    if (isLive()) live.flush();
     field.value = '';
+    draft = '';
     composer.hidden = true;
     field.blur();
     restoreStageFocus?.(closeBtn);
@@ -523,15 +643,49 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     input.sendText(text);
     field.focus({ preventScroll: true });
   }
-  for (const b of [sendBtn, closeBtn]) b.addEventListener('pointerdown', (e) => e.preventDefault());
+  for (const b of [sendBtn, closeBtn, liveBtn, sentenceBtn]) b.addEventListener('pointerdown', (e) => e.preventDefault());
   sendBtn.addEventListener('click', submit);
   closeBtn.addEventListener('click', closeComposer);
-  field.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+  liveBtn.addEventListener('click', () => setMode('live'));
+  sentenceBtn.addEventListener('click', () => setMode('sentence'));
+
+  field.addEventListener('compositionstart', () => {
+    live.composing = true;
+  });
+  field.addEventListener('compositionend', () => {
+    live.composing = false;
+    // Browsers disagree on whether the last input precedes compositionend.
+    if (isLive()) setTimeout(() => { if (!live.composing) live.sync(); }, 0);
+  });
+  field.addEventListener('beforeinput', (e) => {
+    if (!isLive() || e.isComposing || live.composing) return;
+    if ((e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') && e.cancelable) {
       e.preventDefault();
+      live.flush();
+      input.keyTap('Enter');
+    }
+  });
+  field.addEventListener('input', (e) => {
+    if (!isLive() || e.isComposing || live.composing) return;
+    const text = fieldText();
+    if (e.inputType?.startsWith('delete') && !text && !live.committed && field.value !== GUARD) {
+      // Backspace on an empty box deletes on the remote side.
+      input.keyTap(e.inputType.endsWith('Forward') ? 'Delete' : 'Backspace');
+      live.clear();
+      return;
+    }
+    live.sync(e.inputType === 'insertText' || e.inputType === 'deleteContentBackward');
+  });
+  field.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    if (isLive()) {
+      live.flush();
+      input.keyTap('Enter');
+    } else {
       submit();
     }
-    e.stopPropagation();
   });
   field.addEventListener('keyup', (e) => e.stopPropagation());
 
@@ -542,7 +696,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
       if (HOLD_CODES.has(code)) bindHold(btn, code);
     }
     const row = el('div', { class: 'keyBarRow hktNavRow' });
-    const sentence = el('button', { type: 'button', class: 'hktSentenceKey', text: tr('sentence') });
+    const sentence = el('button', { type: 'button', class: 'hktSentenceKey', text: tr('textBox') });
     sentence.addEventListener('pointerdown', (e) => e.preventDefault());
     sentence.addEventListener('click', openComposer);
     row.append(sentence);
