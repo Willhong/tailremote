@@ -713,6 +713,21 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       });
       return true;
     },
+    // HKT fork: joystick mouse. Move the remote pointer by screen pixels the
+    // way a trackpad drag does (pointer speed and zoom panning apply), and
+    // press or release a mouse button at the current pointer position.
+    movePointerBy(dx, dy) {
+      if (isViewOnly?.() || (!dx && !dy)) return false;
+      moveTrackpad(dx, dy);
+      pointer('move', 0, modifiers());
+      return true;
+    },
+    pointerButton(action, button = 0) {
+      if (action === 'down' && isViewOnly?.()) return false;
+      if (action === 'up' && !(state.buttons & buttonBits[button])) return false;
+      pointer(action, button, modifiers());
+      return true;
+    },
     queueMark: () => enqueueCount,
     onBeforeKey(fn) {
       beforeKeyListeners.add(fn);

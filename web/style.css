@@ -2722,3 +2722,8 @@ body.hkt-window-mode #stage {
   font-size: 13px;
   pointer-events: none;
 }
+#hktJoySheet .hktJoyFixed .hktJoyMap {
+  border-style: dashed;
+  color: var(--faint);
+}
+#hktJoySheet .hktJoyFixed .hktJoyPad { color: #e4e4e7; }

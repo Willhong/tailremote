@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInputHarness } from './input-harness.mjs';
-import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect, cropInset, normalizePadMap, padInputLabel, readPadInputs, createPadDriver, DEFAULT_PAD_MAP } from '../web/hkt-extras.js';
+import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect, cropInset, normalizePadMap, padInputLabel, readPadInputs, createPadDriver, DEFAULT_PAD_MAP, stickVector } from '../web/hkt-extras.js';
 
 test('joinJamo assembles loose compatibility jamo and keeps other text', () => {
   assert.equal(joinJamo('ㅎㅏㄴㄱㅡㄹ'), '한글');
@@ -542,13 +542,15 @@ test('cropInset keeps only the window rectangle of the video', () => {
   assert.equal(cropInset(null), '');
 });
 
-const pad = ({ buttons = [], axes = [0, 0, 0, 0], index = 0, connected = true } = {}) => ({
+const pad = ({ buttons = [], axes = [0, 0, 0, 0, 0, 0], index = 0, connected = true } = {}) => ({
   index, connected, mapping: 'standard', id: 'Test Pad',
   axes, buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: buttons.includes(i), value: buttons.includes(i) ? 1 : 0 })),
 });
 
 test('normalizePadMap keeps valid joystick ids and key codes only', () => {
-  assert.deepEqual(normalizePadMap({ b0: 'AltLeft', 'a0-': 'ArrowLeft', b99x: 'KeyZ', b1: 'Bogus', 'a1+': 'KeyQ' }), { b0: 'AltLeft', 'a0-': 'ArrowLeft', 'a1+': 'KeyQ' });
+  assert.deepEqual(normalizePadMap({ b0: 'AltLeft', 'a4-': 'ArrowLeft', b99x: 'KeyZ', b1: 'Bogus', 'a5+': 'KeyQ', b2: 'MouseLeft' }), { b0: 'AltLeft', 'a4-': 'ArrowLeft', 'a5+': 'KeyQ', b2: 'MouseLeft' });
+  // Stick axes 0-3 move the mouse, so old stick-to-arrow entries are dropped.
+  assert.deepEqual(normalizePadMap({ 'a0-': 'ArrowLeft', 'a3+': 'KeyS', b0: 'AltLeft' }), { b0: 'AltLeft' });
   assert.equal(normalizePadMap(['b0']), null);
   assert.equal(normalizePadMap(null), null);
 });
@@ -561,14 +563,27 @@ test('padInputLabel names standard buttons and stick directions', () => {
   assert.equal(padInputLabel('b3', false), '#3');
 });
 
-test('readPadInputs: buttons, and sticks with hysteresis', () => {
+test('readPadInputs: buttons; extra axes with hysteresis; sticks and hat rest ignored', () => {
   assert.deepEqual([...readPadInputs(pad({ buttons: [0, 12] }))].sort(), ['b0', 'b12']);
-  const left = readPadInputs(pad({ axes: [-0.8, 0, 0, 0] }));
-  assert.deepEqual([...left], ['a0-']);
+  assert.deepEqual([...readPadInputs(pad({ axes: [-0.9, 0.9, 0, 0, 0, 0] }))], [], 'sticks are for the mouse');
+  const left = readPadInputs(pad({ axes: [0, 0, 0, 0, -0.8, 0] }));
+  assert.deepEqual([...left], ['a4-']);
   // Drifting back to -0.4 stays on (above the 0.35 release line), -0.2 lets go.
-  assert.deepEqual([...readPadInputs(pad({ axes: [-0.4, 0, 0, 0] }), left)], ['a0-']);
-  assert.deepEqual([...readPadInputs(pad({ axes: [-0.2, 0, 0, 0] }), left)], []);
-  assert.deepEqual([...readPadInputs(pad({ axes: [-0.4, 0, 0, 0] }))], []);
+  assert.deepEqual([...readPadInputs(pad({ axes: [0, 0, 0, 0, -0.4, 0] }), left)], ['a4-']);
+  assert.deepEqual([...readPadInputs(pad({ axes: [0, 0, 0, 0, -0.2, 0] }), left)], []);
+  assert.deepEqual([...readPadInputs(pad({ axes: [0, 0, 0, 0, -0.4, 0] }))], []);
+  assert.deepEqual([...readPadInputs(pad({ axes: [0, 0, 0, 0, 0, 3.2857] }))], [], 'hat switch at rest');
+});
+
+test('stickVector: dead zone, squared curve, both sticks add up', () => {
+  assert.deepEqual(stickVector(pad({ axes: [0.1, -0.1, 0, 0] })), { x: 0, y: 0 });
+  const full = stickVector(pad({ axes: [1, 0, 0, 0] }));
+  assert.ok(Math.abs(full.x - 1) < 1e-9 && full.y === 0);
+  const half = stickVector(pad({ axes: [0.575, 0, 0, 0] }));
+  assert.ok(half.x > 0.2 && half.x < 0.3, 'half tilt is slower than linear: ' + half.x);
+  const both = stickVector(pad({ axes: [0, 0.6, 0, 0.6] }));
+  assert.ok(both.y > stickVector(pad({ axes: [0, 0.6, 0, 0] })).y);
+  assert.deepEqual(stickVector(pad({ axes: [1, 0, 1, 0] })), { x: 1, y: 0 }, 'clamped');
 });
 
 function padHarness(map = { ...DEFAULT_PAD_MAP }) {
@@ -576,29 +591,48 @@ function padHarness(map = { ...DEFAULT_PAD_MAP }) {
   const learned = [];
   const held = new HeldKeys({ down: (c) => log.push('down:' + c), up: (c) => log.push('up:' + c), minTap: 0 });
   const state = { map, blocked: false };
+  const moves = [];
   const driver = createPadDriver({
     getMap: () => state.map,
     press: (o, c) => held.press(o, c),
     release: (o) => held.release(o),
+    move: (x, y, dt) => moves.push([x, y, dt]),
     isBlocked: () => state.blocked,
     onLearn: (id) => learned.push(id),
   });
-  return { log, learned, state, driver };
+  return { log, learned, state, driver, moves };
 }
 
-test('pad driver presses and releases mapped keys; stick and D-pad share one arrow', () => {
-  const { log, driver } = padHarness();
+test('pad driver presses and releases mapped keys; two inputs can share one key', () => {
+  const { log, driver } = padHarness({ ...DEFAULT_PAD_MAP, 'a4-': 'ArrowLeft' });
   driver.poll([pad({ buttons: [0] })]);
   driver.poll([pad()]);
   assert.deepEqual(log.splice(0), ['down:AltLeft', 'up:AltLeft']);
-  driver.poll([pad({ axes: [-0.9, 0, 0, 0] })]);
-  driver.poll([pad({ axes: [-0.9, 0, 0, 0], buttons: [14] })]);
+  driver.poll([pad({ axes: [0, 0, 0, 0, -0.9, 0] })]);
+  driver.poll([pad({ axes: [0, 0, 0, 0, -0.9, 0], buttons: [14] })]);
   driver.poll([pad({ buttons: [14] })]);
   assert.deepEqual(log.splice(0), ['down:ArrowLeft'], 'one key down while either holds it');
   driver.poll([pad()]);
   assert.deepEqual(log.splice(0), ['up:ArrowLeft']);
   driver.poll([pad({ buttons: [5] })]);
   assert.deepEqual(log.splice(0), [], 'unmapped button sends nothing');
+});
+
+test('pad driver: sticks move the mouse, not keys; blocked or learning does not move', () => {
+  const { log, moves, state, driver } = padHarness();
+  driver.poll([pad({ axes: [1, 0, 0, 0] })], 16);
+  driver.poll([pad({ axes: [0, 0, 0, -1] })], 400);
+  assert.deepEqual(log, [], 'no keys from sticks');
+  assert.deepEqual(moves.splice(0), [[1, 0, 16], [0, -1, 50]], 'dt is capped at 50 ms');
+  driver.poll([pad({ axes: [0.05, 0.05, 0, 0] })]);
+  assert.deepEqual(moves, [], 'resting stick does not move');
+  state.blocked = true;
+  driver.poll([pad({ axes: [1, 0, 0, 0] })]);
+  state.blocked = false;
+  driver.learn(true);
+  driver.poll([pad({ axes: [1, 0, 0, 0] })]);
+  assert.deepEqual(moves, []);
+  assert.equal(driver.learning, true, 'a stick does not end detect mode');
 });
 
 test('pad driver: disconnect and releaseAll let keys go; blocked sends nothing', () => {

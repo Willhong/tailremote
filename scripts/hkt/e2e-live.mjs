@@ -26,6 +26,7 @@ const context = await browser.newContext({
 await context.addInitScript(() => {
   // Fake joystick (W3C standard layout) driven by the test.
   const padState = { connected: false, buttons: new Set(), axes: [0, 0, 0, 0] };
+  padState.axes = [0, 0, 0, 0];
   const snapshot = () => ({
     id: 'Test Pad (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', index: 0, connected: true, mapping: 'standard', timestamp: performance.now(),
     axes: [...padState.axes],
@@ -281,7 +282,7 @@ log('[2d/8] joystick: buttons and stick send keys; detect a button and map it');
     return cfg.layoutStore ? new URL(cfg.layoutStore, location.href).href : null;
   });
   const readPad = () => page.evaluate((u) => fetch(u, { cache: 'no-store' }).then((r) => r.json()).then((j) => j.pad).catch(() => 'error'), store);
-  const defaults = { b12: 'ArrowUp', b13: 'ArrowDown', b14: 'ArrowLeft', b15: 'ArrowRight', 'a0-': 'ArrowLeft', 'a0+': 'ArrowRight', 'a1-': 'ArrowUp', 'a1+': 'ArrowDown', b0: 'AltLeft' };
+  const defaults = { b12: 'ArrowUp', b13: 'ArrowDown', b14: 'ArrowLeft', b15: 'ArrowRight', b0: 'AltLeft' };
   const map = (await readPad()) || defaults;
   log('  store', store, 'pad', JSON.stringify(map));
   const padSet = (buttons, axes) => page.evaluate(([b, a]) => window.__pad.set(b, a), [buttons, axes]);
@@ -297,13 +298,22 @@ log('[2d/8] joystick: buttons and stick send keys; detect a button and map it');
     const k = keyFrames(await frames());
     check('button A sends its mapped key down then up', k.length === 2 && k[0].a === 'down' && k[0].c === map.b0 && k[1].a === 'up' && k[1].c === map.b0, k.map((f) => f.a + ':' + f.c).join(' '));
   }
-  if (map['a0-']) {
-    await padSet([], [-0.9, 0, 0, 0]);
-    await sleep(150);
+  {
+    await frames();
+    await padSet([], [0.9, 0, 0, 0]);
+    await sleep(400);
     await padSet([], [0, 0, 0, 0]);
     await sleep(150);
-    const k = keyFrames(await frames());
-    check('left stick ← sends its mapped key', k.length === 2 && k[0].c === map['a0-'] && k[0].a === 'down' && k[1].a === 'up', k.map((f) => f.a + ':' + f.c).join(' '));
+    const fs = await frames();
+    const moves = fs.filter((f) => f.kind === 'bin' && f.op === 1);
+    const xs = moves.map((f) => f.x);
+    check('tilting the left stick moves the mouse (not arrow keys)', moves.length >= 5 && xs.at(-1) > xs[0] && keyFrames(fs).length === 0, `moves=${moves.length} x ${xs[0]}→${xs.at(-1)} keys=${keyFrames(fs).length}`);
+    await sleep(300);
+    // The sender may repeat the final position once on the reliable channel
+    // ("settle"); that is not movement.
+    const after = (await frames()).filter((f) => f.op === 1);
+    const last = moves.at(-1);
+    check('the stick at rest stops the mouse', after.every((f) => f.x === last.x && f.y === last.y), `after=${after.length} ${JSON.stringify(after.map((f) => [f.x, f.y]))} last=${last.x},${last.y}`);
   }
   const target = ['b7', 'b6', 'b11', 'b10', 'b9', 'b8', 'b5', 'b4'].find((id) => !map[id]);
   const targetIndex = Number(target.slice(1));
@@ -330,6 +340,7 @@ log('[2d/8] joystick: buttons and stick send keys; detect a button and map it');
   check('picking Z maps that button in the shared store', afterMap && afterMap[target] === 'KeyZ', JSON.stringify(afterMap));
   check('the sheet lists the new mapping', ((await page.textContent('#hktJoySheet .hktJoyRow[data-pad="' + target + '"]').catch(() => '')) || '').includes('Z'));
   await shot('2d-joy-mapped');
+  check('the sheet shows the sticks as mouse movement', ((await page.textContent('#hktJoySheet .hktJoyFixed').catch(() => '')) || '').includes('마우스'));
   await page.tap('#hktJoySheet .hktJoyDone');
   await padSet([]);
   await sleep(150);
@@ -340,6 +351,27 @@ log('[2d/8] joystick: buttons and stick send keys; detect a button and map it');
   await sleep(150);
   const z = keyFrames(await frames());
   check('the mapped button now sends Z', z.length === 2 && z[0].c === 'KeyZ' && z[0].a === 'down' && z[1].a === 'up', z.map((f) => f.a + ':' + f.c).join(' '));
+  // Remap the same button to a left click from its row.
+  await page.evaluate(() => document.getElementById('hktControlsButton').click());
+  await page.waitForSelector('#hktSheet .hktJoyOpen', { timeout: 3000 });
+  await page.tap('#hktSheet .hktJoyOpen');
+  await sleep(300);
+  await page.tap('#hktJoySheet .hktJoyRow[data-pad="' + target + '"] .hktJoyMap');
+  await sleep(200);
+  check('the mouse group is offered in the picker', await page.isVisible('#hktKeyPicker .hktPickGrid button[data-code="MouseLeft"]'));
+  await page.tap('#hktKeyPicker .hktPickGrid button[data-code="MouseLeft"]');
+  await sleep(800);
+  check('picking left click maps that button', (await readPad())?.[target] === 'MouseLeft', JSON.stringify(await readPad()));
+  await shot('2d-joy-click');
+  await page.tap('#hktJoySheet .hktJoyDone');
+  await sleep(150);
+  await frames();
+  await padSet([targetIndex]);
+  await sleep(150);
+  await padSet([]);
+  await sleep(150);
+  const clicks = (await frames()).filter((f) => f.kind === 'bin' && (f.op === 2 || f.op === 3)).map((f) => f.op);
+  check('the button now presses and releases the left mouse button', clicks.join() === '2,3', clicks.join());
   // Restore the shared map.
   await page.evaluate(() => document.getElementById('hktControlsButton').click());
   await page.waitForSelector('#hktSheet .hktJoyOpen', { timeout: 3000 });

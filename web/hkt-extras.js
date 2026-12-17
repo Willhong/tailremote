@@ -55,8 +55,14 @@ const STRINGS = {
     gameGroupF: '기능키',
     gameGroupSymbols: '기호',
     gameGroupArrows: '방향키',
+    gameGroupMouse: '마우스',
+    mouseLeft: '왼쪽 클릭',
+    mouseRight: '오른쪽 클릭',
+    mouseMiddle: '가운데 클릭',
+    joySticks: 'L·R 스틱',
+    joyStickMouse: '마우스 이동',
     joy: '조이스틱',
-    joySub: '버튼과 스틱을 키보드 키로 보냅니다',
+    joySub: '스틱은 마우스를 움직이고, 버튼은 키보드 키나 클릭을 보냅니다',
     joySetup: '키 설정',
     joyTitle: '조이스틱 키 설정',
     joyNone: '연결된 조이스틱이 없습니다. 연결한 뒤 아무 버튼이나 누르세요',
@@ -126,8 +132,14 @@ const STRINGS = {
     gameGroupF: 'Function keys',
     gameGroupSymbols: 'Symbols',
     gameGroupArrows: 'Arrows',
+    gameGroupMouse: 'Mouse',
+    mouseLeft: 'Left click',
+    mouseRight: 'Right click',
+    mouseMiddle: 'Middle click',
+    joySticks: 'L/R sticks',
+    joyStickMouse: 'Move mouse',
     joy: 'Joystick',
-    joySub: 'Sends buttons and sticks as keyboard keys',
+    joySub: 'Sticks move the mouse; buttons send keys or clicks',
     joySetup: 'Set keys',
     joyTitle: 'Joystick keys',
     joyNone: 'No joystick. Connect one and press any button',
@@ -812,11 +824,15 @@ export function createLayoutSync({ fetchImpl, storage, configUrl = '/hkt-config.
 // keyboard codes is shared like the game-mode layout.
 
 export const PAD_ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
-export const PAD_KEY_GROUPS = [['gameGroupArrows', PAD_ARROWS], ...GAME_KEY_GROUPS];
+// Mouse buttons a joystick button can hold (value = pointer button number).
+export const PAD_MOUSE = { MouseLeft: 0, MouseMiddle: 1, MouseRight: 2 };
+export const PAD_KEY_GROUPS = [['gameGroupArrows', PAD_ARROWS], ['gameGroupMouse', ['MouseLeft', 'MouseRight', 'MouseMiddle']], ...GAME_KEY_GROUPS];
+// Axes 0-3 are the two sticks of a standard pad: they move the mouse and are
+// never mapped to keys. Higher axes (hat switches on other pads) can be.
+export const MOUSE_AXES = 4;
 const PAD_KEY_SET = new Set(PAD_KEY_GROUPS.flatMap(([, codes]) => codes));
 export const DEFAULT_PAD_MAP = {
   b12: 'ArrowUp', b13: 'ArrowDown', b14: 'ArrowLeft', b15: 'ArrowRight',
-  'a0-': 'ArrowLeft', 'a0+': 'ArrowRight', 'a1-': 'ArrowUp', 'a1+': 'ArrowDown',
   b0: 'AltLeft',
 };
 export const MAX_PAD_INPUTS = 40;
@@ -826,6 +842,8 @@ export function normalizePadMap(map) {
   const out = {};
   for (const [id, code] of Object.entries(map)) {
     if (Object.keys(out).length >= MAX_PAD_INPUTS) break;
+    const axis = /^a(\d)/.exec(id);
+    if (axis && +axis[1] < MOUSE_AXES) continue;
     if (PAD_ID_RE.test(id) && PAD_KEY_SET.has(code)) out[id] = code;
   }
   return out;
@@ -847,12 +865,14 @@ export function padInputOrder(id) {
 // Ids active on one gamepad. Axes use hysteresis: they turn on past `on` and
 // stay on until they fall under `off`, so a stick resting near the line does
 // not chatter.
-export function readPadInputs(gp, previous = new Set(), on = 0.5, off = 0.35) {
+export function readPadInputs(gp, previous = new Set(), on = 0.5, off = 0.35, firstKeyAxis = MOUSE_AXES) {
   const active = new Set();
   (gp?.buttons || []).forEach((b, i) => {
     if (b && (b.pressed || (typeof b === 'object' && b.value > 0.5))) active.add('b' + i);
   });
   (gp?.axes || []).forEach((v, i) => {
+    // Hat switches rest outside -1..1; ignore those values.
+    if (i < firstKeyAxis || !(Math.abs(v) <= 1.05)) return;
     for (const [dir, sign] of [['+', 1], ['-', -1]]) {
       const id = 'a' + i + dir;
       const x = v * sign;
@@ -861,22 +881,46 @@ export function readPadInputs(gp, previous = new Set(), on = 0.5, off = 0.35) {
   });
   return active;
 }
+// Stick deflection as a mouse velocity in -1..1 per axis: both sticks add
+// up, with a radial dead zone and a squared curve for fine aiming.
+export function stickVector(gp, deadzone = 0.15) {
+  const a = gp?.axes || [];
+  let x = 0;
+  let y = 0;
+  for (const [ix, iy] of [[0, 1], [2, 3]]) {
+    const sx = Number(a[ix]) || 0;
+    const sy = Number(a[iy]) || 0;
+    if (Math.abs(sx) > 1.05 || Math.abs(sy) > 1.05) continue;
+    const mag = Math.min(1, Math.hypot(sx, sy));
+    if (mag <= deadzone) continue;
+    const t = (mag - deadzone) / (1 - deadzone);
+    const k = (t * t) / mag;
+    x += sx * k;
+    y += sy * k;
+  }
+  return { x: Math.max(-1, Math.min(1, x)), y: Math.max(-1, Math.min(1, y)) };
+}
 // Turns gamepad snapshots into key presses. press/release take an owner so
 // HeldKeys can share one key between a stick and a D-pad. While `learning`,
 // the next new input goes to onLearn instead of the remote.
-export function createPadDriver({ getMap, press, release, onLearn = () => {}, onInput = () => {}, isBlocked = () => false }) {
+export function createPadDriver({ getMap, press, release, move = () => {}, onLearn = () => {}, onInput = () => {}, isBlocked = () => false }) {
   const states = new Map(); // gamepad index -> Set of active ids
   const owned = new Set();
   const driver = {
     learning: false,
-    poll(gamepads) {
+    poll(gamepads, dtMs = 16) {
       const seen = new Set();
+      let mx = 0;
+      let my = 0;
       for (const gp of gamepads || []) {
         if (!gp || gp.connected === false) continue;
         seen.add(gp.index);
         const prev = states.get(gp.index) || new Set();
         const now = readPadInputs(gp, prev);
         states.set(gp.index, now);
+        const v = stickVector(gp);
+        mx += v.x;
+        my += v.y;
         for (const id of prev) if (!now.has(id)) driver.up(gp.index, id);
         for (const id of now) {
           if (prev.has(id)) continue;
@@ -897,6 +941,10 @@ export function createPadDriver({ getMap, press, release, onLearn = () => {}, on
         if (seen.has(index)) continue;
         for (const id of states.get(index)) driver.up(index, id);
         states.delete(index);
+      }
+      if ((mx || my) && !driver.learning && !isBlocked()) {
+        const dt = Math.max(0, Math.min(50, dtMs));
+        move(Math.max(-1, Math.min(1, mx)), Math.max(-1, Math.min(1, my)), dt);
       }
     },
     up(index, id) {
@@ -1517,10 +1565,34 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     joy.standard = standard;
     paintJoyStatus();
   }
+  const padKeyLabel = (code) => {
+    if (code in PAD_MOUSE) return tr(code === 'MouseLeft' ? 'mouseLeft' : code === 'MouseRight' ? 'mouseRight' : 'mouseMiddle');
+    if (PAD_ARROWS.includes(code)) return ARROWS.find(([c]) => c === code)?.[1] || code;
+    return keyLabel(code);
+  };
+  const mouseOwners = new Map();
+  // Full stick tilt crosses the visible screen width in about 1.2 s; the
+  // pointer-speed setting applies on top (movePointerBy).
+  const STICK_SCREENS_PER_SEC = 0.8;
   const driver = createPadDriver({
     getMap: () => joy.pad,
-    press: (owner, code) => held.press(owner, code),
-    release: (owner) => held.release(owner),
+    press: (owner, code) => {
+      if (code in PAD_MOUSE) {
+        if (input.pointerButton?.('down', PAD_MOUSE[code])) mouseOwners.set(owner, PAD_MOUSE[code]);
+      } else held.press(owner, code);
+    },
+    release: (owner) => {
+      if (mouseOwners.has(owner)) {
+        const button = mouseOwners.get(owner);
+        mouseOwners.delete(owner);
+        input.pointerButton?.('up', button);
+      } else held.release(owner);
+    },
+    move: (x, y, dt) => {
+      const width = zoom?.viewport?.width || window.innerWidth;
+      const step = (STICK_SCREENS_PER_SEC * width * dt) / 1000;
+      input.movePointerBy?.(x * step, y * step);
+    },
     isBlocked: () => current().viewOnly || !joySheet.hidden || Boolean(pickFor),
     onInput: (id, gp) => {
       noteGamepad(gp);
@@ -1585,7 +1657,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     for (const [group, codes] of PAD_KEY_GROUPS) {
       const grid = el('div', { class: 'hktPickGrid' });
       for (const code of codes) {
-        const b = el('button', { type: 'button', 'data-code': code, 'aria-pressed': String(mapped === code), text: PAD_ARROWS.includes(code) ? ARROWS.find(([c]) => c === code)?.[1] || code : keyLabel(code) });
+        const b = el('button', { type: 'button', 'data-code': code, 'aria-pressed': String(mapped === code), text: padKeyLabel(code) });
         b.addEventListener('click', () => {
           setPadKey(id, code);
           setPicker(false);
@@ -1620,12 +1692,19 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     }
     const ids = Object.keys(joy.pad).sort((a, b) => padInputOrder(a) - padInputOrder(b));
     const list = el('div', { class: 'hktJoyList' });
+    list.append(el('div', { class: 'hktJoyRow hktJoyFixed', 'data-pad': 'sticks' }, [
+      el('span', { class: 'hktJoyMap' }, [
+        el('span', { class: 'hktJoyPad', text: tr('joySticks') }),
+        el('span', { class: 'hktJoyArrow', 'aria-hidden': 'true', text: '→' }),
+        el('span', { class: 'hktJoyKey', text: tr('joyStickMouse') }),
+      ]),
+    ]));
     for (const id of ids) {
       const code = joy.pad[id];
       const map = el('button', { type: 'button', class: 'hktJoyMap' }, [
         el('span', { class: 'hktJoyPad', text: padInputLabel(id, joy.standard) }),
         el('span', { class: 'hktJoyArrow', 'aria-hidden': 'true', text: '→' }),
-        el('span', { class: 'hktJoyKey', text: PAD_ARROWS.includes(code) ? ARROWS.find(([c]) => c === code)?.[1] || code : keyLabel(code) }),
+        el('span', { class: 'hktJoyKey', text: padKeyLabel(code) }),
       ]);
       map.addEventListener('click', () => openJoyPicker(id));
       const remove = el('button', { type: 'button', class: 'hktJoyRemove', 'aria-label': padInputLabel(id, joy.standard) + ' ' + tr('gameRemove'), text: '×' });
@@ -1670,10 +1749,12 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
       return [];
     }
   }
-  function pollPads() {
+  function pollPads(ts) {
     joy.raf = 0;
     const pads = padList();
-    driver.poll(pads);
+    const dt = joy.last ? ts - joy.last : 16;
+    joy.last = ts;
+    driver.poll(pads, dt);
     if (pads.some((p) => p && p.connected !== false)) joy.raf = requestAnimationFrame(pollPads);
     else if (joy.name) {
       joy.name = '';
@@ -1681,7 +1762,9 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     }
   }
   function startPads() {
-    if (!joy.raf) joy.raf = requestAnimationFrame(pollPads);
+    if (joy.raf) return;
+    joy.last = 0;
+    joy.raf = requestAnimationFrame(pollPads);
   }
   window.addEventListener('gamepadconnected', (e) => {
     noteGamepad(e.gamepad);
