@@ -1708,6 +1708,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     }
     actions.replaceChildren(...grouped);
     free.replaceChildren(...placed);
+    showFirstButtons();
     placeAt(cross, game.pos[PAD_CROSS]);
     cross.setAttribute('aria-label', game.editing ? tr('move') + ', ' + tr('gameMove') : tr('move'));
     padNote.textContent = game.editing ? tr('gameEditHint') + ' · ' + tr(game.shared === false ? 'gameLocal' : 'gameShared') : '';
@@ -1718,6 +1719,12 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     resetPad.disabled = Object.keys(game.pos).length === 0;
     if (!picker.hidden) renderPicker();
     settlePlaced();
+  }
+  // The group wraps upward from the bottom-left (first buttons in the bottom
+  // row). When it is taller than its box it scrolls; start at the bottom so
+  // the first buttons, not the last, are the ones on screen.
+  function showFirstButtons() {
+    if (!pad.hidden) actions.scrollTop = actions.scrollHeight;
   }
   // Rects (relative to the screen) a placed control must keep clear of: the
   // bottom-left group, the cross, the other placed buttons, the tools and the
@@ -2230,7 +2237,10 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     pad.hidden = !open;
     document.body.classList.toggle('hkt-move-open', open);
     moveButton.setAttribute('aria-pressed', String(open));
-    if (open) settlePlaced();
+    if (open) {
+      showFirstButtons();
+      settlePlaced();
+    }
   }
   moveButton.addEventListener('click', (e) => {
     e.stopPropagation();

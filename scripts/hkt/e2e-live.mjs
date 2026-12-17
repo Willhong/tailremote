@@ -197,7 +197,8 @@ if (storeUrl) {
   log('  store', storeUrl, 'keys', JSON.stringify(original), 'pos', JSON.stringify(originalPos));
   // The checks below need every button in its default place. Keep a copy of
   // the real layout on disk (in case this run dies) and put it back at the end.
-  fs.writeFileSync(`${out}/store-before.json`, JSON.stringify({ keys: original, pos: originalPos }));
+  const before = await readAll();
+  fs.writeFileSync(`${out}/store-before.json`, JSON.stringify({ keys: before.keys, pad: before.pad, pos: before.pos || {} }));
   if (Object.keys(originalPos).length) await putStore({ pos: {} });
   await page.tap('#hktMoveButton');
   await sleep(400);
@@ -221,6 +222,8 @@ if (storeUrl) {
   await shot('2b-editing');
   const stored = await readStore();
   check('added Z is saved to the shared store', stored?.includes('KeyZ'), JSON.stringify(stored));
+  const altSeen = await page.evaluate(() => { const r = document.querySelector('#hktMovePad .hktPadAlt').getBoundingClientRect(); return { t: Math.round(r.top), b: Math.round(r.bottom), h: innerHeight }; });
+  check('the first group buttons (Alt) are on screen even when the group has to scroll', altSeen.t >= 0 && altSeen.b <= altSeen.h, JSON.stringify(altSeen));
   // Another device: fresh browser storage, no stream (POSTs blocked).
   const other = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, locale: 'ko-KR', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
   await other.route('**/api/**', (route) => (route.request().method() === 'GET' ? route.continue() : route.abort()));
