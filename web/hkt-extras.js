@@ -59,10 +59,12 @@ const STRINGS = {
     mouseLeft: '왼쪽 클릭',
     mouseRight: '오른쪽 클릭',
     mouseMiddle: '가운데 클릭',
-    joySticks: 'L·R 스틱',
+    joyStickL: 'L 스틱',
     joyStickMouse: '마우스 이동',
+    joyStickR: 'R 스틱',
+    joyStickScroll: '스크롤',
     joy: '조이스틱',
-    joySub: '스틱은 마우스를 움직이고, 버튼은 키보드 키나 클릭을 보냅니다',
+    joySub: '왼쪽 스틱은 마우스, 오른쪽 스틱은 스크롤, 버튼은 키보드 키나 클릭을 보냅니다',
     joySetup: '키 설정',
     joyTitle: '조이스틱 키 설정',
     joyNone: '연결된 조이스틱이 없습니다. 연결한 뒤 아무 버튼이나 누르세요',
@@ -136,10 +138,12 @@ const STRINGS = {
     mouseLeft: 'Left click',
     mouseRight: 'Right click',
     mouseMiddle: 'Middle click',
-    joySticks: 'L/R sticks',
+    joyStickL: 'Left stick',
     joyStickMouse: 'Move mouse',
+    joyStickR: 'Right stick',
+    joyStickScroll: 'Scroll',
     joy: 'Joystick',
-    joySub: 'Sticks move the mouse; buttons send keys or clicks',
+    joySub: 'Left stick moves the mouse, right stick scrolls; buttons send keys or clicks',
     joySetup: 'Set keys',
     joyTitle: 'Joystick keys',
     joyNone: 'No joystick. Connect one and press any button',
@@ -881,13 +885,14 @@ export function readPadInputs(gp, previous = new Set(), on = 0.5, off = 0.35, fi
   });
   return active;
 }
-// Stick deflection as a mouse velocity in -1..1 per axis: both sticks add
-// up, with a radial dead zone and a squared curve for fine aiming.
-export function stickVector(gp, deadzone = 0.15) {
+// Stick deflection as a velocity in -1..1 per axis, with a radial dead zone
+// and a squared curve for fine aiming. The left stick (axes 0, 1) moves the
+// mouse; pass [[2, 3]] for the right stick.
+export function stickVector(gp, deadzone = 0.15, sticks = [[0, 1]]) {
   const a = gp?.axes || [];
   let x = 0;
   let y = 0;
-  for (const [ix, iy] of [[0, 1], [2, 3]]) {
+  for (const [ix, iy] of sticks) {
     const sx = Number(a[ix]) || 0;
     const sy = Number(a[iy]) || 0;
     if (Math.abs(sx) > 1.05 || Math.abs(sy) > 1.05) continue;
@@ -900,10 +905,46 @@ export function stickVector(gp, deadzone = 0.15) {
   }
   return { x: Math.max(-1, Math.min(1, x)), y: Math.max(-1, Math.min(1, y)) };
 }
+// Right stick as a scroll velocity. A mostly vertical push scrolls only
+// vertically (and the other way round) so a slightly crooked thumb does not
+// also scroll sideways.
+export function scrollVector(gp, deadzone = 0.2) {
+  const v = stickVector(gp, deadzone, [[2, 3]]);
+  if (Math.abs(v.x) < Math.abs(v.y) * 0.5) v.x = 0;
+  else if (Math.abs(v.y) < Math.abs(v.x) * 0.5) v.y = 0;
+  return v;
+}
+// Collects stick scroll as wheel pixels and sends whole pixels at most every
+// `interval` ms, so the host gets a steady stream of integer deltas instead
+// of one fraction per frame (Windows drops fractions).
+export function createWheelPacer({ send, rate = 1600, interval = 40 }) {
+  let ax = 0;
+  let ay = 0;
+  let last = -Infinity;
+  return {
+    add(x, y, dtMs, now) {
+      ax += (x * rate * dtMs) / 1000;
+      ay += (y * rate * dtMs) / 1000;
+      if (now - last < interval) return false;
+      const dx = Math.trunc(ax) || 0;
+      const dy = Math.trunc(ay) || 0;
+      if (!dx && !dy) return false;
+      ax -= dx;
+      ay -= dy;
+      last = now;
+      send(dx, dy);
+      return true;
+    },
+    reset() {
+      ax = 0;
+      ay = 0;
+    },
+  };
+}
 // Turns gamepad snapshots into key presses. press/release take an owner so
 // HeldKeys can share one key between a stick and a D-pad. While `learning`,
 // the next new input goes to onLearn instead of the remote.
-export function createPadDriver({ getMap, press, release, move = () => {}, onLearn = () => {}, onInput = () => {}, isBlocked = () => false }) {
+export function createPadDriver({ getMap, press, release, move = () => {}, scroll = () => {}, onLearn = () => {}, onInput = () => {}, isBlocked = () => false }) {
   const states = new Map(); // gamepad index -> Set of active ids
   const owned = new Set();
   const driver = {
@@ -912,6 +953,8 @@ export function createPadDriver({ getMap, press, release, move = () => {}, onLea
       const seen = new Set();
       let mx = 0;
       let my = 0;
+      let sx = 0;
+      let sy = 0;
       for (const gp of gamepads || []) {
         if (!gp || gp.connected === false) continue;
         seen.add(gp.index);
@@ -921,6 +964,9 @@ export function createPadDriver({ getMap, press, release, move = () => {}, onLea
         const v = stickVector(gp);
         mx += v.x;
         my += v.y;
+        const w = scrollVector(gp);
+        sx += w.x;
+        sy += w.y;
         for (const id of prev) if (!now.has(id)) driver.up(gp.index, id);
         for (const id of now) {
           if (prev.has(id)) continue;
@@ -942,10 +988,11 @@ export function createPadDriver({ getMap, press, release, move = () => {}, onLea
         for (const id of states.get(index)) driver.up(index, id);
         states.delete(index);
       }
-      if ((mx || my) && !driver.learning && !isBlocked()) {
-        const dt = Math.max(0, Math.min(50, dtMs));
-        move(Math.max(-1, Math.min(1, mx)), Math.max(-1, Math.min(1, my)), dt);
-      }
+      if (driver.learning || isBlocked()) return;
+      const dt = Math.max(0, Math.min(50, dtMs));
+      const clamp = (v) => Math.max(-1, Math.min(1, v));
+      if (mx || my) move(clamp(mx), clamp(my), dt);
+      scroll(clamp(sx), clamp(sy), dt);
     },
     up(index, id) {
       const owner = 'pad' + index + ':' + id;
@@ -1574,6 +1621,8 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   // Full stick tilt crosses the visible screen width in about 1.2 s; the
   // pointer-speed setting applies on top (movePointerBy).
   const STICK_SCREENS_PER_SEC = 0.8;
+  // Full right-stick tilt scrolls about 1600 px (Windows: ~13 notches) a second.
+  const wheel = createWheelPacer({ send: (dx, dy) => input.wheelBy?.(dx, dy) });
   const driver = createPadDriver({
     getMap: () => joy.pad,
     press: (owner, code) => {
@@ -1592,6 +1641,10 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
       const width = zoom?.viewport?.width || window.innerWidth;
       const step = (STICK_SCREENS_PER_SEC * width * dt) / 1000;
       input.movePointerBy?.(x * step, y * step);
+    },
+    scroll: (x, y, dt) => {
+      if (!x && !y) wheel.reset();
+      else wheel.add(x, y, dt, performance.now());
     },
     isBlocked: () => current().viewOnly || !joySheet.hidden || Boolean(pickFor),
     onInput: (id, gp) => {
@@ -1692,13 +1745,15 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     }
     const ids = Object.keys(joy.pad).sort((a, b) => padInputOrder(a) - padInputOrder(b));
     const list = el('div', { class: 'hktJoyList' });
-    list.append(el('div', { class: 'hktJoyRow hktJoyFixed', 'data-pad': 'sticks' }, [
-      el('span', { class: 'hktJoyMap' }, [
-        el('span', { class: 'hktJoyPad', text: tr('joySticks') }),
-        el('span', { class: 'hktJoyArrow', 'aria-hidden': 'true', text: '→' }),
-        el('span', { class: 'hktJoyKey', text: tr('joyStickMouse') }),
-      ]),
-    ]));
+    for (const [pad, label, what] of [['stick-l', 'joyStickL', 'joyStickMouse'], ['stick-r', 'joyStickR', 'joyStickScroll']]) {
+      list.append(el('div', { class: 'hktJoyRow hktJoyFixed', 'data-pad': pad }, [
+        el('span', { class: 'hktJoyMap' }, [
+          el('span', { class: 'hktJoyPad', text: tr(label) }),
+          el('span', { class: 'hktJoyArrow', 'aria-hidden': 'true', text: '→' }),
+          el('span', { class: 'hktJoyKey', text: tr(what) }),
+        ]),
+      ]));
+    }
     for (const id of ids) {
       const code = joy.pad[id];
       const map = el('button', { type: 'button', class: 'hktJoyMap' }, [

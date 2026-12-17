@@ -77,6 +77,11 @@ await context.addInitScript(() => {
           rec.x = dv.getUint16(2, true);
           rec.y = dv.getUint16(4, true);
         }
+        if (op === 4 && u8.byteLength === 15) {
+          const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+          rec.dx = dv.getFloat32(7, true);
+          rec.dy = dv.getFloat32(11, true);
+        }
       }
     }
     if (rec) {
@@ -275,7 +280,7 @@ if (!windowsOk) {
   await page.unroute('**/hkt/windows/focus');
 }
 
-log('[2d/8] joystick: buttons and stick send keys; detect a button and map it');
+log('[2d/8] joystick: buttons send keys, left stick moves, right stick scrolls; detect a button and map it');
 {
   const store = await page.evaluate(async () => {
     const cfg = await fetch('/hkt-config.json', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({}));
@@ -298,6 +303,7 @@ log('[2d/8] joystick: buttons and stick send keys; detect a button and map it');
     const k = keyFrames(await frames());
     check('button A sends its mapped key down then up', k.length === 2 && k[0].a === 'down' && k[0].c === map.b0 && k[1].a === 'up' && k[1].c === map.b0, k.map((f) => f.a + ':' + f.c).join(' '));
   }
+  let stickRest = null;
   {
     await frames();
     await padSet([], [0.9, 0, 0, 0]);
@@ -313,7 +319,25 @@ log('[2d/8] joystick: buttons and stick send keys; detect a button and map it');
     // ("settle"); that is not movement.
     const after = (await frames()).filter((f) => f.op === 1);
     const last = moves.at(-1);
+    stickRest = last;
     check('the stick at rest stops the mouse', after.every((f) => f.x === last.x && f.y === last.y), `after=${after.length} ${JSON.stringify(after.map((f) => [f.x, f.y]))} last=${last.x},${last.y}`);
+  }
+  {
+    await frames();
+    await padSet([], [0, 0, 0, -0.9]);
+    await sleep(500);
+    await padSet([], [0, 0, 0, 0]);
+    await sleep(150);
+    const fs = await frames();
+    const wheels = fs.filter((f) => f.kind === 'bin' && f.op === 4);
+    const sumY = wheels.reduce((n, f) => n + f.dy, 0);
+    // Before a wheel the sender re-sends the current pointer position once on
+    // the reliable channel; that is the same position, not movement.
+    const pos = fs.filter((f) => f.op === 1).map((f) => [f.x, f.y]);
+    const still = pos.every(([x, y]) => stickRest && x === stickRest.x && y === stickRest.y);
+    check('pushing the right stick up scrolls up (wheel, no mouse move, no keys)', wheels.length >= 3 && sumY < -100 && wheels.every((f) => f.dx === 0 && Number.isInteger(f.dy)) && still && keyFrames(fs).length === 0, `wheels=${wheels.length} sumDy=${sumY} pos=${JSON.stringify(pos)} rest=${stickRest?.x},${stickRest?.y}`);
+    await sleep(300);
+    check('the right stick at rest stops scrolling', !(await frames()).some((f) => f.op === 4));
   }
   const target = ['b7', 'b6', 'b11', 'b10', 'b9', 'b8', 'b5', 'b4'].find((id) => !map[id]);
   const targetIndex = Number(target.slice(1));
@@ -340,7 +364,7 @@ log('[2d/8] joystick: buttons and stick send keys; detect a button and map it');
   check('picking Z maps that button in the shared store', afterMap && afterMap[target] === 'KeyZ', JSON.stringify(afterMap));
   check('the sheet lists the new mapping', ((await page.textContent('#hktJoySheet .hktJoyRow[data-pad="' + target + '"]').catch(() => '')) || '').includes('Z'));
   await shot('2d-joy-mapped');
-  check('the sheet shows the sticks as mouse movement', ((await page.textContent('#hktJoySheet .hktJoyFixed').catch(() => '')) || '').includes('마우스'));
+  check('the sheet shows left stick = mouse, right stick = scroll', ((await page.textContent('#hktJoySheet .hktJoyFixed[data-pad="stick-l"]').catch(() => '')) || '').includes('마우스') && ((await page.textContent('#hktJoySheet .hktJoyFixed[data-pad="stick-r"]').catch(() => '')) || '').includes('스크롤'));
   await page.tap('#hktJoySheet .hktJoyDone');
   await padSet([]);
   await sleep(150);

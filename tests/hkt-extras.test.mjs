@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInputHarness } from './input-harness.mjs';
-import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect, cropInset, normalizePadMap, padInputLabel, readPadInputs, createPadDriver, DEFAULT_PAD_MAP, stickVector } from '../web/hkt-extras.js';
+import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect, cropInset, normalizePadMap, padInputLabel, readPadInputs, createPadDriver, DEFAULT_PAD_MAP, stickVector, scrollVector, createWheelPacer } from '../web/hkt-extras.js';
 
 test('joinJamo assembles loose compatibility jamo and keeps other text', () => {
   assert.equal(joinJamo('ㅎㅏㄴㄱㅡㄹ'), '한글');
@@ -575,15 +575,46 @@ test('readPadInputs: buttons; extra axes with hysteresis; sticks and hat rest ig
   assert.deepEqual([...readPadInputs(pad({ axes: [0, 0, 0, 0, 0, 3.2857] }))], [], 'hat switch at rest');
 });
 
-test('stickVector: dead zone, squared curve, both sticks add up', () => {
+test('stickVector: left stick only, dead zone, squared curve', () => {
   assert.deepEqual(stickVector(pad({ axes: [0.1, -0.1, 0, 0] })), { x: 0, y: 0 });
   const full = stickVector(pad({ axes: [1, 0, 0, 0] }));
   assert.ok(Math.abs(full.x - 1) < 1e-9 && full.y === 0);
   const half = stickVector(pad({ axes: [0.575, 0, 0, 0] }));
   assert.ok(half.x > 0.2 && half.x < 0.3, 'half tilt is slower than linear: ' + half.x);
-  const both = stickVector(pad({ axes: [0, 0.6, 0, 0.6] }));
-  assert.ok(both.y > stickVector(pad({ axes: [0, 0.6, 0, 0] })).y);
-  assert.deepEqual(stickVector(pad({ axes: [1, 0, 1, 0] })), { x: 1, y: 0 }, 'clamped');
+  assert.deepEqual(stickVector(pad({ axes: [0, 0, 1, 1] })), { x: 0, y: 0 }, 'right stick does not move the mouse');
+  const r = stickVector(pad({ axes: [0, 0, 1, 0] }), 0.15, [[2, 3]]);
+  assert.ok(Math.abs(r.x - 1) < 1e-9);
+});
+
+test('scrollVector: right stick, snaps to the main direction', () => {
+  assert.deepEqual(scrollVector(pad({ axes: [1, 1, 0, 0] })), { x: 0, y: 0 }, 'left stick does not scroll');
+  assert.deepEqual(scrollVector(pad({ axes: [0, 0, 0.12, -0.12] })), { x: 0, y: 0 }, 'dead zone');
+  const up = scrollVector(pad({ axes: [0, 0, 0.3, -1] }));
+  assert.equal(up.x, 0, 'crooked up push scrolls only vertically');
+  assert.ok(up.y < -0.9);
+  const right = scrollVector(pad({ axes: [0, 0, 1, 0.2] }));
+  assert.ok(right.x > 0.9 && right.y === 0);
+  const diag = scrollVector(pad({ axes: [0, 0, 0.7, 0.7] }));
+  assert.ok(diag.x > 0 && diag.y > 0, 'a true diagonal scrolls both ways');
+});
+
+test('wheel pacer sends whole pixels at most every interval and keeps the remainder', () => {
+  const sent = [];
+  const w = createWheelPacer({ send: (dx, dy) => sent.push([dx, dy]), rate: 1000, interval: 40 });
+  w.add(0, 1, 16, 0); // 16 px
+  assert.deepEqual(sent.splice(0), [[0, 16]]);
+  w.add(0, 1, 16, 16); // within 40 ms: held
+  w.add(0, 1, 16, 32);
+  assert.deepEqual(sent.splice(0), []);
+  w.add(0, 1, 16, 48);
+  assert.deepEqual(sent.splice(0), [[0, 48]], 'held pixels arrive together');
+  w.add(0.5, -0.0005, 1, 100); // 0.5 px, -0.0005 px
+  assert.deepEqual(sent.splice(0), [], 'fractions wait');
+  w.add(0.6, 0, 1, 110);
+  assert.deepEqual(sent.splice(0), [[1, 0]]);
+  w.reset();
+  w.add(0.9, 0, 1, 200);
+  assert.deepEqual(sent.splice(0), [], 'reset drops the remainder');
 });
 
 function padHarness(map = { ...DEFAULT_PAD_MAP }) {
@@ -592,15 +623,17 @@ function padHarness(map = { ...DEFAULT_PAD_MAP }) {
   const held = new HeldKeys({ down: (c) => log.push('down:' + c), up: (c) => log.push('up:' + c), minTap: 0 });
   const state = { map, blocked: false };
   const moves = [];
+  const scrolls = [];
   const driver = createPadDriver({
     getMap: () => state.map,
     press: (o, c) => held.press(o, c),
     release: (o) => held.release(o),
     move: (x, y, dt) => moves.push([x, y, dt]),
+    scroll: (x, y, dt) => { if (x || y) scrolls.push([x, y, dt]); },
     isBlocked: () => state.blocked,
     onLearn: (id) => learned.push(id),
   });
-  return { log, learned, state, driver, moves };
+  return { log, learned, state, driver, moves, scrolls };
 }
 
 test('pad driver presses and releases mapped keys; two inputs can share one key', () => {
@@ -618,12 +651,20 @@ test('pad driver presses and releases mapped keys; two inputs can share one key'
   assert.deepEqual(log.splice(0), [], 'unmapped button sends nothing');
 });
 
-test('pad driver: sticks move the mouse, not keys; blocked or learning does not move', () => {
-  const { log, moves, state, driver } = padHarness();
+test('pad driver: left stick moves the mouse, right stick scrolls, no keys; blocked or learning does neither', () => {
+  const { log, moves, scrolls, state, driver } = padHarness();
   driver.poll([pad({ axes: [1, 0, 0, 0] })], 16);
-  driver.poll([pad({ axes: [0, 0, 0, -1] })], 400);
+  driver.poll([pad({ axes: [0, -1, 0, 0] })], 400);
   assert.deepEqual(log, [], 'no keys from sticks');
   assert.deepEqual(moves.splice(0), [[1, 0, 16], [0, -1, 50]], 'dt is capped at 50 ms');
+  assert.deepEqual(scrolls, []);
+  driver.poll([pad({ axes: [0, 0, 0, -1] })], 16);
+  assert.deepEqual(moves, [], 'right stick does not move the mouse');
+  assert.deepEqual(scrolls.splice(0), [[0, -1, 16]]);
+  state.blocked = true;
+  driver.poll([pad({ axes: [0, 0, 0, -1] })], 16);
+  state.blocked = false;
+  assert.deepEqual(scrolls, [], 'blocked does not scroll');
   driver.poll([pad({ axes: [0.05, 0.05, 0, 0] })]);
   assert.deepEqual(moves, [], 'resting stick does not move');
   state.blocked = true;
