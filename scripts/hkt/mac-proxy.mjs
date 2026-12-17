@@ -29,6 +29,28 @@ const hostOrigin = `https://${hostAuthority}`;
 const OVERRIDES = { '/app.js': 'text/javascript', '/style.css': 'text/css' };
 const INPUT_SOURCE_TOOL = path.join(path.dirname(webDir), 'inputsource');
 const LAYOUT_FILE = path.join(path.dirname(webDir), 'game-layout.json');
+const WINDOWS_TOOL = path.join(path.dirname(webDir), 'windows');
+
+// Open windows and display bounds for the viewer's window mode.
+let windowsCache = { at: 0, promise: null };
+function listWindows() {
+  const now = Date.now();
+  if (windowsCache.promise && now - windowsCache.at < 300) return windowsCache.promise;
+  windowsCache = {
+    at: now,
+    promise: new Promise((resolve) => {
+      execFile(WINDOWS_TOOL, [], { timeout: 3000, maxBuffer: 4 << 20 }, (err, out) => {
+        if (err) return resolve(null);
+        try {
+          resolve(JSON.parse(out));
+        } catch {
+          resolve(null);
+        }
+      });
+    }),
+  };
+  return windowsCache.promise;
+}
 const layoutStore = process.env.HKT_LAYOUT_STORE || '/hkt/game-layout';
 // Pages from any host on the same tailnet (…<tailnet>.ts.net) may read and
 // write the shared game-mode layout.
@@ -176,6 +198,23 @@ const server = http.createServer((req, res) => {
       });
       return;
     }
+  }
+  if (pathname === '/hkt/windows' && req.method === 'GET') {
+    listWindows().then((data) => sendJson(res, data ? 200 : 500, data || { error: 'windows' }));
+    return;
+  }
+  if (pathname === '/hkt/windows/focus' && req.method === 'POST') {
+    if (req.headers.origin !== `https://${req.headers.host}`) return sendJson(res, 403, { error: 'origin' });
+    readJson(req).then((body) => {
+      const pid = Number(body?.pid);
+      const id = Number(body?.id);
+      if (!Number.isInteger(pid) || !Number.isInteger(id) || pid <= 0 || id <= 0) return sendJson(res, 400, { error: 'window' });
+      execFile(WINDOWS_TOOL, ['focus', String(pid), String(id)], { timeout: 3000 }, (err, out) => {
+        windowsCache = { at: 0, promise: null };
+        sendJson(res, err ? 500 : 200, { result: String(out || '').trim() });
+      });
+    });
+    return;
   }
   if (pathname === '/hkt/input-source') {
     if (req.method === 'GET') {

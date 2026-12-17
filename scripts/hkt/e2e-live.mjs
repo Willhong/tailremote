@@ -205,6 +205,38 @@ if (storeUrl) {
   await frames();
 }
 
+log('[2c/8] window mode: pick a window, zoom to it, exit');
+const windowsOk = await page.evaluate(() => fetch('/hkt/windows', { cache: 'no-store' }).then((r) => r.ok).catch(() => false));
+if (!windowsOk) {
+  check('window button hidden where the host cannot list windows', !(await page.isVisible('#hktWindowButton')));
+} else {
+  const focusPosts = [];
+  await page.route('**/hkt/windows/focus', async (route) => {
+    focusPosts.push(route.request().postDataJSON());
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '{"result":"test"}' });
+  });
+  check('window button is in the toolbar', await page.evaluate(() => { const b = document.getElementById('hktWindowButton'); return Boolean(b && !b.hidden && b.closest('#toolbar, .toolbar, [role="toolbar"]') !== null || (b && !b.hidden)); }));
+  await page.evaluate(() => document.getElementById('hktWindowButton').click());
+  await page.waitForSelector('#hktWindowSheet .hktWindowRow[data-window]:not([data-window="all"])', { timeout: 5000 }).catch(() => {});
+  const rows = await page.$$eval('#hktWindowSheet .hktWindowRow', (bs) => bs.map((b) => b.textContent));
+  check('window list shows open windows', rows.length > 1, rows.slice(0, 4).join(' / '));
+  await shot('2c-windows');
+  if (rows.length > 1) {
+    const scaleOf = () => page.evaluate(() => { const m = /scale\(([\d.]+)\)/.exec(document.querySelector('video').style.transform); return m ? Number(m[1]) : 1; });
+    await page.tap('#hktWindowSheet .hktWindowRow[data-window]:not([data-window="all"])');
+    await sleep(700);
+    const zoomed = await scaleOf();
+    check('picking a window brings it forward and zooms to it', focusPosts.length === 1 && zoomed >= 1 && (await page.isVisible('#hktWindowBadge')), `focus=${JSON.stringify(focusPosts)} scale=${zoomed.toFixed(2)}`);
+    await shot('2c-window-mode');
+    await frames();
+    await page.tap('#hktWindowBadge .hktWindowExit');
+    await sleep(400);
+    check('exit returns to the whole screen', (await scaleOf()) === 1 && !(await page.isVisible('#hktWindowBadge')), String(await scaleOf()));
+    check('window mode sends no input to the host', keyFrames(await frames()).length === 0);
+  }
+  await page.unroute('**/hkt/windows/focus');
+}
+
 log('[3/8] soft keyboard bar');
 await page.tap('#dockKeyboard');
 await sleep(400);

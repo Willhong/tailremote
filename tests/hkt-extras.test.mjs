@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInputHarness } from './input-harness.mjs';
-import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS } from '../web/hkt-extras.js';
+import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect } from '../web/hkt-extras.js';
 
 test('joinJamo assembles loose compatibility jamo and keeps other text', () => {
   assert.equal(joinJamo('ㅎㅏㄴㄱㅡㄹ'), '한글');
@@ -502,4 +502,33 @@ test('layout sync: an edit keeps buttons another device added meanwhile', async 
   assert.deepEqual(result.keys, ['AltLeft', 'KeyK', 'KeyZ']);
   const removed = await phone.update((keys) => keys.filter((k) => k !== 'KeyZ'));
   assert.deepEqual(removed.keys, ['AltLeft', 'KeyK']);
+});
+
+// --- Window mode ---------------------------------------------------------------
+
+test('pickDisplay uses the streamed display id, else the main display', () => {
+  const displays = [{ id: 'aaa', main: true, x: 0, y: 0, w: 1920, h: 1080 }, { id: 'bbb', main: false, x: 1920, y: 0, w: 1280, h: 800 }];
+  assert.equal(pickDisplay(displays, 'BBB').id, 'bbb');
+  assert.equal(pickDisplay(displays, '').id, 'aaa');
+  assert.equal(pickDisplay([], 'x'), null);
+});
+
+test('windowFraction maps a window to fractions of its display and clips it', () => {
+  const display = { x: 1920, y: 0, w: 1280, h: 800 };
+  assert.deepEqual(windowFraction({ x: 2240, y: 200, w: 640, h: 400 }, display), { x: 0.25, y: 0.25, w: 0.5, h: 0.5 });
+  const clipped = windowFraction({ x: 1800, y: -50, w: 440, h: 450 }, display);
+  assert.deepEqual(clipped, { x: 0, y: 0, w: 320 / 1280, h: 400 / 800 });
+  assert.equal(windowFraction({ x: 0, y: 0, w: 800, h: 600 }, display), null);
+});
+
+test('zoomForRect fits the window in the viewport and centres it', () => {
+  const viewport = { left: 0, top: 0, width: 390, height: 844 };
+  const frame = { left: 0, top: 312, width: 390, height: 219.375 }; // 16:9 stream fitted, scale 1
+  const plan = zoomForRect(frame, viewport, 1, { x: 0.25, y: 0.25, w: 0.5, h: 0.5 }, 1);
+  assert.equal(plan.scale, 2);
+  assert.deepEqual(plan.anchor, { x: 195, y: 312 + 219.375 / 2 });
+  assert.deepEqual(plan.target, { x: 195, y: 422 });
+  // Already zoomed 2x: base size is frame / scale.
+  const again = zoomForRect({ left: -195, top: 202, width: 780, height: 438.75 }, viewport, 2, { x: 0, y: 0, w: 0.25, h: 0.25 }, 1);
+  assert.equal(again.scale, 4);
 });

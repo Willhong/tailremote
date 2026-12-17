@@ -31,6 +31,15 @@ const STRINGS = {
     frontUnknown: '이 링크에서는 앞 화면을 알 수 없어 자동이 꺼짐과 같습니다. Mac은 :7444 링크를 쓰세요',
     move: '게임 모드',
     moveClose: '게임 모드 닫기',
+    windowMode: '창 보기',
+    windowPick: '볼 창 고르기',
+    windowPickSub: '고른 창을 앞으로 가져와 화면에 꽉 차게 확대합니다. 창을 옮기면 따라갑니다',
+    windowAll: '전체 화면 보기',
+    windowNone: '보여 줄 창이 없습니다',
+    windowLoading: '창 목록을 불러오는 중…',
+    windowFailed: '창 목록을 불러오지 못했습니다',
+    windowGone: '창이 닫혀 전체 화면으로 돌아왔습니다',
+    windowExit: '창 보기 끝내기',
     gameEdit: '편집',
     gameDone: '완료',
     gameAdd: '버튼 추가',
@@ -77,6 +86,15 @@ const STRINGS = {
     frontUnknown: 'This link cannot see the front app, so Auto acts as Off. On a Mac use the :7444 link',
     move: 'Game mode',
     moveClose: 'Close game mode',
+    windowMode: 'Window',
+    windowPick: 'Pick a window',
+    windowPickSub: 'Brings the window to the front and zooms it to fill the screen. Follows it when it moves',
+    windowAll: 'Whole screen',
+    windowNone: 'No windows to show',
+    windowLoading: 'Loading windows…',
+    windowFailed: 'Could not load the window list',
+    windowGone: 'The window closed; back to the whole screen',
+    windowExit: 'Stop window view',
     gameEdit: 'Edit',
     gameDone: 'Done',
     gameAdd: 'Add button',
@@ -715,6 +733,49 @@ export function createLayoutSync({ fetchImpl, storage, configUrl = '/hkt-config.
 }
 
 // ---------------------------------------------------------------------------
+// Window mode: zoom the stream to one host window. The macOS side door lists
+// windows and display bounds in global points (/hkt/windows); the stream shows
+// one display, so a window becomes a fraction of that display.
+
+export function pickDisplay(displays, displayId) {
+  if (!Array.isArray(displays) || !displays.length) return null;
+  const id = String(displayId || '').toLowerCase();
+  return displays.find((d) => d.id && d.id.toLowerCase() === id) || displays.find((d) => d.main) || displays[0];
+}
+
+// Window rectangle as fractions of the display, clipped to it; null if the
+// window is not on that display.
+export function windowFraction(win, display) {
+  if (!win || !display || !(display.w > 0) || !(display.h > 0)) return null;
+  const left = Math.max(win.x, display.x);
+  const top = Math.max(win.y, display.y);
+  const right = Math.min(win.x + win.w, display.x + display.w);
+  const bottom = Math.min(win.y + win.h, display.y + display.h);
+  if (right - left < 20 || bottom - top < 20) return null;
+  return {
+    x: (left - display.x) / display.w,
+    y: (top - display.y) / display.h,
+    w: (right - left) / display.w,
+    h: (bottom - top) / display.h,
+  };
+}
+
+// zoomAt arguments that fit `rect` (fractions of the stream) in the viewport.
+export function zoomForRect(frame, viewport, scale, rect, margin = 0.96) {
+  if (!frame || !viewport || !rect) return null;
+  const baseWidth = frame.width / scale;
+  const baseHeight = frame.height / scale;
+  const next = Math.max(1, Math.min(viewport.width / (baseWidth * rect.w), viewport.height / (baseHeight * rect.h)) * margin);
+  return {
+    scale: next,
+    anchor: { x: frame.left + (rect.x + rect.w / 2) * frame.width, y: frame.top + (rect.y + rect.h / 2) * frame.height },
+    target: { x: viewport.left + viewport.width / 2, y: viewport.top + viewport.height / 2 },
+  };
+}
+
+const sameRect = (a, b) => a && b && ['x', 'y', 'w', 'h'].every((k) => Math.abs(a[k] - b[k]) < 0.003);
+
+// ---------------------------------------------------------------------------
 // Settings stored per host in this browser.
 
 function loadSettings(hostKey) {
@@ -757,7 +818,7 @@ const ARROWS = [
 const GAME_APP_RE = /maplestory|메이플/i;
 const HOLD_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'AltLeft']);
 
-export function installHktExtras({ input, getHost, touchViewer, toolbar, restoreStageFocus }) {
+export function installHktExtras({ input, getHost, touchViewer, toolbar, restoreStageFocus, zoom }) {
   const viewer = document.getElementById('viewer') || document.body;
   const hostKey = () => getHost?.()?.name || 'default';
   let settingsKey = null;
@@ -966,6 +1027,148 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   document.addEventListener('pointerdown', (e) => {
     if (sheet.hidden || sheet.contains(e.target) || controlsButton.contains(e.target)) return;
     setSheet(false);
+  });
+
+  // --- Window mode (zoom to one host window) --------------------------------
+  const windowButton = el('button', { id: 'hktWindowButton', type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-label': tr('windowMode') });
+  windowButton.innerHTML =
+    '<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.75"/><path d="M1.75 5.75h12.5"/><rect x="4.5" y="8" width="5" height="3" rx=".6"/></svg>';
+  windowButton.append(el('span', { class: 'btnLabel', text: tr('windowMode') }));
+  windowButton.hidden = true;
+  controlsButton.before(windowButton);
+  const windowSheet = el('div', { id: 'hktWindowSheet', role: 'dialog', 'aria-label': tr('windowPick') });
+  windowSheet.hidden = true;
+  viewer.append(windowSheet);
+  const windowBadge = el('div', { id: 'hktWindowBadge', role: 'status' });
+  windowBadge.hidden = true;
+  viewer.append(windowBadge);
+  const win = { target: null, rect: null, timer: null };
+  const canZoom = Boolean(zoom?.zoomAt);
+  const currentDisplayId = () => decodeURIComponent((location.pathname.match(/\/display\/([^/]+)/) || [])[1] || '');
+
+  async function fetchWindows() {
+    const res = await fetch('/hkt/windows', { cache: 'no-store' });
+    if (!res.ok) throw new Error(String(res.status));
+    const data = await res.json();
+    const display = pickDisplay(data.displays, currentDisplayId());
+    const list = (data.windows || [])
+      .map((w) => ({ ...w, rect: windowFraction(w, display) }))
+      .filter((w) => w.rect);
+    return list;
+  }
+  if (canZoom) {
+    fetch('/hkt/windows', { cache: 'no-store' })
+      .then((res) => (windowButton.hidden = !res.ok))
+      .catch(() => {});
+  }
+  function zoomToWindow(rect) {
+    const plan = zoomForRect(zoom.frame, zoom.viewport, zoom.scale, rect);
+    if (!plan) return false;
+    zoom.zoomAt(plan.scale, plan.anchor, plan.target);
+    win.rect = rect;
+    return true;
+  }
+  function paintWindowBadge(note) {
+    windowBadge.replaceChildren();
+    if (note) {
+      windowBadge.append(el('span', { text: note }));
+      windowBadge.hidden = false;
+      setTimeout(() => {
+        if (!win.target) windowBadge.hidden = true;
+      }, 3000);
+      return;
+    }
+    windowBadge.hidden = !win.target;
+    if (!win.target) return;
+    const exit = el('button', { type: 'button', class: 'hktWindowExit', 'aria-label': tr('windowExit'), text: '×' });
+    exit.addEventListener('click', () => exitWindowMode());
+    const { app, title } = win.target;
+    windowBadge.append(el('span', { class: 'hktWindowName', text: title && title !== app ? app + ' · ' + title : app }), exit);
+  }
+  function exitWindowMode(note) {
+    clearInterval(win.timer);
+    win.timer = null;
+    win.target = win.rect = null;
+    if (zoom?.frame && zoom.viewport) {
+      const vp = zoom.viewport;
+      const mid = { x: vp.left + vp.width / 2, y: vp.top + vp.height / 2 };
+      zoom.zoomAt(1, mid, mid);
+    }
+    document.body.classList.remove('hkt-window-mode');
+    paintWindowBadge(note);
+  }
+  async function followWindow() {
+    if (!win.target) return;
+    let list;
+    try {
+      list = await fetchWindows();
+    } catch {
+      return;
+    }
+    if (!win.target) return;
+    const found = list.find((w) => w.id === win.target.id);
+    if (!found) return exitWindowMode(tr('windowGone'));
+    if (!sameRect(found.rect, win.rect)) zoomToWindow(found.rect);
+  }
+  async function enterWindowMode(w) {
+    setWindowSheet(false);
+    win.target = { id: w.id, pid: w.pid, app: w.app, title: w.title };
+    document.body.classList.add('hkt-window-mode');
+    paintWindowBadge();
+    if (!current().viewOnly) {
+      try {
+        await fetch('/hkt/windows/focus', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pid: w.pid, id: w.id }) });
+      } catch {}
+    }
+    zoomToWindow(w.rect);
+    clearInterval(win.timer);
+    win.timer = setInterval(followWindow, 1000);
+    setTimeout(followWindow, 400);
+  }
+  async function renderWindowSheet() {
+    const head = el('div', { class: 'hktRowText' }, [el('span', { class: 'hktSheetTitle', text: tr('windowPick') }), el('span', { class: 'hktRowSub', text: tr('windowPickSub') })]);
+    const status = el('div', { class: 'hktRowSub', text: tr('windowLoading') });
+    windowSheet.replaceChildren(head, status);
+    let list;
+    try {
+      list = await fetchWindows();
+    } catch {
+      status.textContent = tr('windowFailed');
+      return;
+    }
+    const rows = [];
+    const all = el('button', { type: 'button', class: 'hktWindowRow' + (win.target ? '' : ' current'), 'data-window': 'all' }, [el('span', { class: 'hktRowTitle', text: tr('windowAll') })]);
+    all.addEventListener('click', () => {
+      setWindowSheet(false);
+      exitWindowMode();
+    });
+    rows.push(all);
+    for (const w of list) {
+      const b = el('button', { type: 'button', class: 'hktWindowRow' + (win.target?.id === w.id ? ' current' : ''), 'data-window': String(w.id) }, [
+        el('span', { class: 'hktRowTitle', text: w.app || '?' }),
+        el('span', { class: 'hktRowSub', text: (w.title && w.title !== w.app ? w.title + ' · ' : '') + Math.round(w.w) + '×' + Math.round(w.h) }),
+      ]);
+      b.addEventListener('click', () => enterWindowMode(w));
+      rows.push(b);
+    }
+    if (!list.length) rows.push(el('div', { class: 'hktRowSub', text: tr('windowNone') }));
+    windowSheet.replaceChildren(head, el('div', { class: 'hktWindowList' }, rows));
+  }
+  function setWindowSheet(open) {
+    windowSheet.hidden = !open;
+    windowButton.setAttribute('aria-expanded', String(open));
+    if (open) {
+      setSheet(false);
+      renderWindowSheet();
+    } else restoreStageFocus?.(windowButton);
+  }
+  windowButton.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setWindowSheet(windowSheet.hidden);
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (windowSheet.hidden || windowSheet.contains(e.target) || windowButton.contains(e.target)) return;
+    setWindowSheet(false);
   });
 
   // --- Game mode (arrows + user-chosen hold buttons) ------------------------

@@ -620,7 +620,7 @@ function startViewer() {
     isViewOnly: () => hkt?.isViewOnly() ?? false,
     getPointerSpeed: () => hkt?.pointerSpeed() ?? 1,
   });
-  hkt = installHktExtras({ input, getHost, touchViewer, toolbar, restoreStageFocus });
+  hkt = installHktExtras({ input, getHost, touchViewer, toolbar, restoreStageFocus, zoom });
   panels = installPanels({
     panel,
     toolbar,

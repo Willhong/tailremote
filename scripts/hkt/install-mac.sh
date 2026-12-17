@@ -22,6 +22,8 @@ cp "$web_src/app.js" "$web_src/style.css" "$app_dir/Web/"
 if command -v swiftc >/dev/null; then
   echo "  compile input source helper"
   swiftc -O "$here/inputsource.swift" -o "$app_dir/inputsource"
+  echo "  compile window list helper"
+  swiftc -O "$here/windows.swift" -o "$app_dir/windows"
 else
   echo "  swiftc missing: Hangul key typing (두벌식) will be unavailable" >&2
 fi
@@ -45,7 +47,13 @@ cat > "$plist" <<PLIST
 </dict></plist>
 PLIST
 launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
-launchctl bootstrap "gui/$(id -u)" "$plist"
+# bootout returns before the old job is gone; bootstrap can fail with EIO
+# (error 5) until it is, so retry for a few seconds.
+for try in 1 2 3 4 5 6 7 8 9 10; do
+  launchctl bootstrap "gui/$(id -u)" "$plist" 2>/dev/null && break
+  [ "$try" = 10 ] && { echo "  bootstrap failed" >&2; exit 1; }
+  sleep 0.5
+done
 sleep 1
 launchctl print "gui/$(id -u)/$label" | grep -E "state =|pid =" | head -2
 
