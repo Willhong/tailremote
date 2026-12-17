@@ -10,6 +10,15 @@ echo "[2/3] copy web -> $out/Web"
 rm -rf "$out/Web" && mkdir -p "$out" && cp -R "$repo/web" "$out/Web"
 echo "[3/3] bundle + minify (esbuild ${ESBUILD_VERSION:-0.28.2})"
 ESBUILD_VERSION="${ESBUILD_VERSION:-0.28.2}" python3 "$repo/scripts/minify-web.py" "$out/Web"
+# What this build is: the upstream TailRemote release it was merged from (the
+# macOS side door turns the fork off when the installed app differs) and the
+# fork commit, so a deploy can be traced back.
+upstream_tag="$(cd "$repo" && git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)"
+commit="$(cd "$repo" && git rev-parse --short HEAD)"
+dirty=false
+[ -n "$(cd "$repo" && git status --porcelain -- web scripts/hkt)" ] && dirty=true
+printf '{"tailremote":"%s","commit":"%s","dirty":%s,"built":"%s"}\n' "${upstream_tag#v}" "$commit" "$dirty" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/Web/hkt-build.json"
+echo "  hkt-build.json -> TailRemote ${upstream_tag#v}, fork $commit (dirty=$dirty)"
 if [ -n "${HKT_LAYOUT_STORE:-}" ]; then
   # Hosts without the macOS side door (Windows) read the shared game-mode
   # layout store from this file.

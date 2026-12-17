@@ -9,7 +9,16 @@
 // Env: TR_PUBLIC_HOST (e.g. mac-studio.tail29b79c.ts.net), WEB_DIR,
 //      LISTEN_PORT (17582), TR_PORT (17581), TR_SERVE_PORT (7443),
 //      HKT_LAYOUT_STORE (game-mode layout URL shared by every viewer; default
-//      is this proxy's own /hkt/game-layout).
+//      is this proxy's own /hkt/game-layout), TR_APP (/Applications/TailRemote.app).
+//
+// Version guard: WEB_DIR/hkt-build.json names the TailRemote release the fork
+// was built from. When the installed app is another version, the fork's
+// app.js/style.css are no longer served: the official viewer loads instead,
+// with a short notice, and GET /hkt/health answers 503 so monitoring shows it.
+//
+// Backup: if this Mac holds the shared layout (game-layout.json), a copy goes
+// to backups/game-layout-YYYY-MM-DD.json once a day when it changed; the 60
+// newest are kept.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,6 +39,108 @@ const OVERRIDES = { '/app.js': 'text/javascript', '/style.css': 'text/css' };
 const INPUT_SOURCE_TOOL = path.join(path.dirname(webDir), 'inputsource');
 const LAYOUT_FILE = path.join(path.dirname(webDir), 'game-layout.json');
 const WINDOWS_TOOL = path.join(path.dirname(webDir), 'windows');
+const APP_PLIST = path.join(process.env.TR_APP || '/Applications/TailRemote.app', 'Contents', 'Info.plist');
+const BUILD_FILE = path.join(webDir, 'hkt-build.json');
+const BACKUP_DIR = path.join(path.dirname(webDir), 'backups');
+const BACKUP_KEEP = 60;
+
+// --- Version guard -----------------------------------------------------------
+const VERSION_RE = /^[0-9A-Za-z.+-]{1,32}$/;
+function readBuild() {
+  try {
+    return JSON.parse(fs.readFileSync(BUILD_FILE, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+function installedVersion() {
+  return new Promise((resolve) => {
+    execFile('/usr/bin/plutil', ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', APP_PLIST], { timeout: 3000 }, (err, out) => {
+      const v = String(out || '').trim();
+      resolve(!err && VERSION_RE.test(v) ? v : null);
+    });
+  });
+}
+let guard = { at: 0, state: null, pending: null };
+// { fork: 'active' | 'official', host, builtFor, commit, reason }
+function forkState(maxAge = 30000) {
+  if (guard.state && Date.now() - guard.at < maxAge) return Promise.resolve(guard.state);
+  if (guard.pending) return guard.pending;
+  guard.pending = installedVersion().then((host) => {
+    const build = readBuild();
+    const builtFor = typeof build?.tailremote === 'string' && VERSION_RE.test(build.tailremote) ? build.tailremote : null;
+    let fork = 'active';
+    let reason = null;
+    if (!builtFor) reason = 'build-version-unknown';
+    else if (!host) reason = 'host-version-unknown';
+    else if (host !== builtFor) {
+      fork = 'official';
+      reason = 'version-mismatch';
+    }
+    const state = { fork, host, builtFor, commit: typeof build?.commit === 'string' ? build.commit : null, reason };
+    if (guard.state?.fork !== fork || guard.state?.host !== host) {
+      console.log(`fork ${fork}: TailRemote ${host || '?'}, fork built for ${builtFor || '?'}${reason ? ' (' + reason + ')' : ''}`);
+    }
+    guard = { at: Date.now(), state, pending: null };
+    return state;
+  });
+  return guard.pending;
+}
+function noticeCss(state) {
+  const text = `HKT 포크 기능이 꺼졌습니다. 설치된 TailRemote 버전(${state.host})이 포크를 맞춘 버전(${state.builtFor})과 달라 공식 뷰어로 보여 줍니다.`;
+  return `
+/* HKT side door: the fork is off because the installed TailRemote changed. */
+body::after {
+  content: "${text}";
+  position: fixed;
+  z-index: 2147483647;
+  left: 50%;
+  top: calc(env(safe-area-inset-top) + 72px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(90vw, 520px);
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(120, 53, 15, 0.94);
+  color: #fff;
+  font: 600 13px/1.45 -apple-system, system-ui, sans-serif;
+  text-align: center;
+  pointer-events: none;
+  animation: hkt-fork-off 0.4s ease 15s forwards;
+}
+@keyframes hkt-fork-off { to { opacity: 0; visibility: hidden; } }
+`;
+}
+
+// --- Daily backup of the shared layout --------------------------------------
+function backupLayout() {
+  let current;
+  try {
+    current = fs.readFileSync(LAYOUT_FILE);
+  } catch {
+    return null; // this Mac is not the store
+  }
+  try {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const name = (f) => /^game-layout-\d{4}-\d{2}-\d{2}\.json$/.test(f);
+    const files = fs.readdirSync(BACKUP_DIR).filter(name).sort();
+    const last = files.at(-1);
+    if (last && fs.readFileSync(path.join(BACKUP_DIR, last)).equals(current)) return last;
+    const today = `game-layout-${new Date().toLocaleDateString('sv-SE')}.json`;
+    const tmp = path.join(BACKUP_DIR, '.' + today + '.tmp');
+    fs.writeFileSync(tmp, current);
+    fs.renameSync(tmp, path.join(BACKUP_DIR, today));
+    const all = fs.readdirSync(BACKUP_DIR).filter(name).sort();
+    for (const old of all.slice(0, Math.max(0, all.length - BACKUP_KEEP))) fs.unlinkSync(path.join(BACKUP_DIR, old));
+    console.log(`layout backup ${today}`);
+    return today;
+  } catch (err) {
+    console.error('layout backup failed:', err.message);
+    return null;
+  }
+}
+setTimeout(backupLayout, 5000);
+setInterval(backupLayout, 60 * 60 * 1000);
 
 // Open windows and display bounds for the viewer's window mode.
 let windowsCache = { at: 0, promise: null };
@@ -207,6 +318,19 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  if (pathname === '/hkt/health' && req.method === 'GET') {
+    forkState(0).then((state) => {
+      const latest = (() => {
+        try {
+          return fs.readdirSync(BACKUP_DIR).filter((f) => f.startsWith('game-layout-')).sort().at(-1) || null;
+        } catch {
+          return null;
+        }
+      })();
+      sendJson(res, state.fork === 'active' ? 200 : 503, { ...state, layoutBackup: latest });
+    });
+    return;
+  }
   if (pathname === '/hkt-config.json' && req.method === 'GET') {
     return sendJson(res, 200, { layoutStore });
   }
@@ -263,29 +387,69 @@ const server = http.createServer((req, res) => {
   }
   const mime = OVERRIDES[pathname];
   if (mime && (req.method === 'GET' || req.method === 'HEAD')) {
-    const file = path.join(webDir, pathname.slice(1));
-    fs.readFile(file, (err, body) => {
-      if (err) {
-        res.writeHead(500, { 'content-type': 'text/plain' });
-        res.end('fork asset missing');
-        return;
-      }
-      res.writeHead(200, {
-        'content-type': `${mime}; charset=utf-8`,
-        'content-length': body.length,
-        'cache-control': 'no-cache',
-        'x-hkt-fork': '1',
-      });
-      res.end(req.method === 'HEAD' ? undefined : body);
+    forkState().then((state) => {
+      if (state.fork === 'active') return serveFork(req, res, pathname, mime);
+      if (pathname === '/style.css' && req.method === 'GET') return forwardWithNotice(req, res, state);
+      return forward(req, res);
     });
     return;
   }
+  forward(req, res);
+});
+function serveFork(req, res, pathname, mime) {
+  fs.readFile(path.join(webDir, pathname.slice(1)), (err, body) => {
+    if (err) {
+      res.writeHead(500, { 'content-type': 'text/plain' });
+      res.end('fork asset missing');
+      return;
+    }
+    res.writeHead(200, {
+      'content-type': `${mime}; charset=utf-8`,
+      'content-length': body.length,
+      'cache-control': 'no-cache',
+      'x-hkt-fork': '1',
+    });
+    res.end(req.method === 'HEAD' ? undefined : body);
+  });
+}
+function hostHeaders(req) {
   const headers = { ...req.headers, host: hostAuthority };
   // Only translate this side door's own origin. Any other Origin reaches the
   // host unchanged, so its cross-site request check still rejects it.
   const ownOrigin = `https://${req.headers.host}`;
   if (headers.origin === ownOrigin) headers.origin = hostOrigin;
   if (headers.referer?.startsWith(ownOrigin + '/')) headers.referer = hostOrigin + headers.referer.slice(ownOrigin.length);
+  return headers;
+}
+// The official style.css with the "fork is off" notice appended.
+function forwardWithNotice(req, res, state) {
+  const headers = hostHeaders(req);
+  delete headers['accept-encoding'];
+  delete headers['if-none-match'];
+  delete headers['if-modified-since'];
+  const upstream = http.request({ host: '127.0.0.1', port: trPort, method: 'GET', path: req.url, headers }, (up) => {
+    const chunks = [];
+    up.on('data', (c) => chunks.push(c));
+    up.on('end', () => {
+      let body = Buffer.concat(chunks);
+      if (up.statusCode === 200) body = Buffer.concat([body, Buffer.from(noticeCss(state))]);
+      res.writeHead(up.statusCode || 502, {
+        'content-type': up.headers['content-type'] || 'text/css; charset=utf-8',
+        'content-length': body.length,
+        'cache-control': 'no-cache',
+        'x-hkt-fork': 'off',
+      });
+      res.end(body);
+    });
+  });
+  upstream.on('error', (err) => {
+    if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain' });
+    res.end('TailRemote host unavailable: ' + err.code);
+  });
+  upstream.end();
+}
+function forward(req, res) {
+  const headers = hostHeaders(req);
   const upstream = http.request(
     { host: '127.0.0.1', port: trPort, method: req.method, path: req.url, headers },
     (up) => {
@@ -302,7 +466,7 @@ const server = http.createServer((req, res) => {
     res.end('TailRemote host unavailable: ' + err.code);
   });
   req.pipe(upstream);
-});
+}
 server.keepAliveTimeout = 65000;
 server.listen(listenPort, '127.0.0.1', () => {
   console.log(`hkt proxy :${listenPort} -> 127.0.0.1:${trPort} as ${hostAuthority}, assets ${webDir}`);
