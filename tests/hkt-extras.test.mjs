@@ -754,3 +754,17 @@ test('undo stack returns earlier layouts, skipping ones equal to the current', (
   assert.equal(u.size, 3, 'keeps at most max steps');
   assert.deepEqual(u.pop([]), ['4']);
 });
+
+test('undo stack also keeps joystick maps, ignoring key order', () => {
+  const u = createUndoStack();
+  u.push({ b0: 'KeyZ', b1: 'AltLeft' });
+  u.push({ b1: 'AltLeft', b0: 'KeyZ' });
+  assert.equal(u.size, 1, 'the same map written in another order is one step');
+  u.push({});
+  const kept = { b0: 'MouseLeft' };
+  u.push(kept);
+  kept.b0 = 'KeyX';
+  assert.deepEqual(u.pop({ b0: 'MouseLeft' }), {}, 'a pushed map is a copy and equal maps are skipped');
+  assert.deepEqual(u.pop({}), { b0: 'KeyZ', b1: 'AltLeft' });
+  assert.equal(u.pop({}), null);
+});

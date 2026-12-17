@@ -727,20 +727,23 @@ export function moveGameKey(keys, code, to) {
   rest.splice(Math.max(0, Math.min(rest.length, to)), 0, code);
   return rest;
 }
-// Undo history of whole layouts. push() ignores a layout equal to the last
-// one; pop() skips layouts equal to `current` so undo always changes something.
+// Undo history of whole layouts: game-key lists or joystick maps. push()
+// ignores a layout equal to the last one; pop() skips layouts equal to
+// `current` so undo always changes something.
+const layoutId = (v) => JSON.stringify(Array.isArray(v) || !v || typeof v !== 'object' ? v ?? null : Object.keys(v).sort().map((k) => [k, v[k]]));
 export function createUndoStack(max = 50) {
   const items = [];
   return {
-    push(keys) {
-      if (!Array.isArray(keys) || items.at(-1)?.join() === keys.join()) return;
-      items.push([...keys]);
+    push(layout) {
+      if (!layout || typeof layout !== 'object') return;
+      if (items.length && layoutId(items.at(-1)) === layoutId(layout)) return;
+      items.push(Array.isArray(layout) ? [...layout] : { ...layout });
       if (items.length > max) items.shift();
     },
-    pop(current = []) {
+    pop(current = null) {
       while (items.length) {
-        const keys = items.pop();
-        if (keys.join() !== current.join()) return keys;
+        const layout = items.pop();
+        if (layoutId(layout) !== layoutId(current)) return layout;
       }
       return null;
     },
@@ -1795,15 +1798,28 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     if (!joySheet.hidden) renderJoySheet();
     if (pickFor && !picker.hidden) renderPicker();
   }
-  function setPadKey(id, code) {
-    const change = (map) => {
-      if (code) map[id] = code;
-      else delete map[id];
-      return map;
-    };
+  // Every joystick map change can be undone, one step at a time, from the
+  // sheet header (history kept for this page only).
+  const padUndo = createUndoStack();
+  function changePad(change) {
+    padUndo.push(joy.pad);
     joy.pad = change({ ...joy.pad });
     renderJoySheet();
     layoutSync.updatePad(change).then(applyPad);
+  }
+  function setPadKey(id, code) {
+    changePad((map) => {
+      if (code) map[id] = code;
+      else delete map[id];
+      return map;
+    });
+  }
+  function undoPadMap() {
+    const prev = padUndo.pop(joy.pad);
+    if (!prev) return renderJoySheet();
+    joy.pad = { ...prev };
+    renderJoySheet();
+    layoutSync.updatePad(() => ({ ...prev })).then(applyPad);
   }
   function openJoyPicker(id) {
     pickFor = id;
@@ -1850,8 +1866,11 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   function renderJoySheet() {
     const done = el('button', { type: 'button', class: 'hktJoyDone', text: tr('gameDone') });
     done.addEventListener('click', () => setJoySheet(false));
+    const undoBtn = el('button', { type: 'button', class: 'hktJoyUndo', 'aria-label': tr('gameUndo') }, [el('span', { 'aria-hidden': 'true', text: '↶' }), el('span', { text: tr('gameUndo') })]);
+    undoBtn.disabled = padUndo.size === 0;
+    undoBtn.addEventListener('click', undoPadMap);
     const nodes = [
-      el('div', { class: 'hktJoyHead' }, [el('span', { class: 'hktSheetTitle', text: tr('joyTitle') }), done]),
+      el('div', { class: 'hktJoyHead' }, [el('span', { class: 'hktSheetTitle', text: tr('joyTitle') }), el('span', { class: 'hktJoyHeadTools' }, [undoBtn, done])]),
       el('div', { class: 'hktRowSub hktJoyStatus', 'data-joy-status': '', text: joyStatusText() }),
     ];
     if (driver.learning) {
@@ -1897,11 +1916,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     if (!ids.length) list.append(el('div', { class: 'hktRowSub', text: tr('joyEmpty') }));
     nodes.push(list);
     const reset = el('button', { type: 'button', class: 'hktJoyReset', text: tr('joyReset') });
-    reset.addEventListener('click', () => {
-      joy.pad = { ...DEFAULT_PAD_MAP };
-      renderJoySheet();
-      layoutSync.updatePad(() => ({ ...DEFAULT_PAD_MAP })).then(applyPad);
-    });
+    reset.addEventListener('click', () => changePad(() => ({ ...DEFAULT_PAD_MAP })));
     const note = el('div', { class: 'hktRowSub hktJoyNote' + (joy.shared === false ? ' warn' : ''), text: tr(joy.shared === false ? 'gameLocal' : 'gameShared') });
     nodes.push(el('div', { class: 'hktJoyFoot' }, [note, reset]));
     joySheet.replaceChildren(...nodes);
