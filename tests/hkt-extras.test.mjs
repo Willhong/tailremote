@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInputHarness } from './input-harness.mjs';
-import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect, cropInset, normalizePadMap, padInputLabel, readPadInputs, createPadDriver, DEFAULT_PAD_MAP, stickVector, scrollVector, createWheelPacer, moveGameKey, createUndoStack, normalizeGamePos, PAD_CROSS } from '../web/hkt-extras.js';
+import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect, cropInset, normalizePadMap, padInputLabel, readPadInputs, createPadDriver, DEFAULT_PAD_MAP, stickVector, scrollVector, createWheelPacer, moveGameKey, createUndoStack, normalizeGamePos, PAD_CROSS, snapPlacement } from '../web/hkt-extras.js';
 
 test('joinJamo assembles loose compatibility jamo and keeps other text', () => {
   assert.equal(joinJamo('ㅎㅏㄴㄱㅡㄹ'), '한글');
@@ -803,4 +803,43 @@ test('undo stack treats a game layout with positions as one step', () => {
   assert.equal(undo.size, 1);
   undo.push({ keys: ['AltLeft'], pos: { AltLeft: [0.5, 0.5] } });
   assert.deepEqual(undo.pop({ keys: ['AltLeft'], pos: { AltLeft: [0.5, 0.5] } }), { keys: ['AltLeft'], pos: {} });
+});
+
+const BOX = { width: 400, height: 800 };
+const rectAt = (x, y, w = 64, h = 64) => ({ left: x - w / 2, top: y - h / 2, right: x + w / 2, bottom: y + h / 2 });
+const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+test('snapPlacement leaves a control alone when nothing is near', () => {
+  assert.deepEqual(snapPlacement({ x: 200, y: 400, w: 64, h: 64 }, [rectAt(60, 60)], BOX), { x: 200, y: 400 });
+});
+
+test('snapPlacement sticks a control next to a neighbor, touching with the gap and lined up', () => {
+  // Dropped 10px right of where it would touch Z's right side, 5px low.
+  const z = rectAt(200, 400);
+  const p = snapPlacement({ x: 200 + 64 + 8 + 10, y: 405, w: 64, h: 64 }, [z], BOX, { gap: 8, snap: 16 });
+  assert.deepEqual(p, { x: 272, y: 400 });
+  // Below Z, left edges lined up.
+  const q = snapPlacement({ x: 206, y: 400 + 64 + 8 + 6, w: 64, h: 64 }, [z], BOX, { gap: 8, snap: 16 });
+  assert.deepEqual(q, { x: 200, y: 472 });
+});
+
+test('snapPlacement never lets controls overlap; it picks the nearest free spot', () => {
+  const z = rectAt(200, 400);
+  // Dropped right on top of Z, a bit to the left: it goes to Z's left side.
+  const p = snapPlacement({ x: 190, y: 400, w: 64, h: 64 }, [z], BOX, { gap: 8, snap: 0 });
+  assert.deepEqual(p, { x: 128, y: 400 });
+  const mine = rectAt(p.x, p.y);
+  assert.equal(overlaps(mine, z), false);
+  // Squeezed between two controls and the screen edge, it still finds room.
+  const others = [rectAt(32, 400), rectAt(104, 400), rectAt(68, 330)];
+  const q = snapPlacement({ x: 60, y: 400, w: 64, h: 64 }, others, BOX, { gap: 8 });
+  const qr = rectAt(q.x, q.y);
+  for (const o of others) assert.equal(overlaps(qr, o), false);
+  assert.ok(qr.left >= 0 && qr.top >= 0 && qr.right <= BOX.width && qr.bottom <= BOX.height);
+});
+
+test('snapPlacement keeps the control on screen and gives up gracefully when the screen is full', () => {
+  assert.deepEqual(snapPlacement({ x: -50, y: 900, w: 64, h: 64 }, [], BOX), { x: 32, y: 768 });
+  const full = [{ left: 0, top: 0, right: 400, bottom: 800 }];
+  assert.deepEqual(snapPlacement({ x: 200, y: 400, w: 64, h: 64 }, full, BOX), { x: 200, y: 400 });
 });

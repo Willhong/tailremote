@@ -43,7 +43,8 @@ const STRINGS = {
     gameEdit: '편집',
     gameDone: '완료',
     gameUndo: '되돌리기',
-    gameEditHint: '버튼과 방향키를 화면 어디로든 끌어 옮기고, −를 눌러 뺍니다',
+    gameReset: '자리 초기화',
+    gameEditHint: '버튼과 방향키를 끌어 옮기면 옆 버튼에 자석처럼 붙고 겹치지 않습니다. −를 눌러 뺍니다',
     gameMove: '끌어서 화면 어디로든 이동',
     gameAdd: '버튼 추가',
     gameRemove: '빼기',
@@ -129,7 +130,8 @@ const STRINGS = {
     gameEdit: 'Edit',
     gameDone: 'Done',
     gameUndo: 'Undo',
-    gameEditHint: 'Drag buttons and arrows anywhere, tap − to remove',
+    gameReset: 'Reset spots',
+    gameEditHint: 'Drag buttons and arrows anywhere; they snap to neighbors and never overlap. Tap − to remove',
     gameMove: 'drag anywhere on screen',
     gameAdd: 'Add button',
     gameRemove: 'Remove',
@@ -768,6 +770,64 @@ export function normalizeGamePos(pos) {
     out[code] = v.map((n) => Math.round(Math.max(0, Math.min(1, n)) * 10000) / 10000);
   }
   return out;
+}
+// Magnet placement for a game-mode control, in pixels. `want` is the wanted
+// center and the control's size ({x, y, w, h}); `others` are rects
+// ({left, top, right, bottom}) to keep clear of; `box` is the screen
+// ({width, height}). Within `snap` px of a neighbor, an edge sticks to it
+// (touching with `gap`, or lined up with its edge or center). Then, if the
+// control would still overlap something, it moves to the nearest spot that
+// overlaps nothing and stays on screen. Returns the center {x, y}.
+export function snapPlacement(want, others = [], box, { gap = 8, snap = 16 } = {}) {
+  const hw = want.w / 2;
+  const hh = want.h / 2;
+  const fitX = (v) => Math.max(hw, Math.min(box.width - hw, v));
+  const fitY = (v) => Math.max(hh, Math.min(box.height - hh, v));
+  let x = fitX(want.x);
+  let y = fitY(want.y);
+  if (snap > 0) {
+    let bx = null;
+    let by = null;
+    for (const o of others) {
+      const apartX = Math.max(o.left - (x + hw), x - hw - o.right, 0);
+      const apartY = Math.max(o.top - (y + hh), y - hh - o.bottom, 0);
+      if (apartX > snap + gap || apartY > snap + gap) continue;
+      const midX = (o.left + o.right) / 2;
+      const midY = (o.top + o.bottom) / 2;
+      for (const c of [o.right + gap + hw, o.left - gap - hw, o.left + hw, o.right - hw, midX]) {
+        if (Math.abs(c - x) <= snap && (bx === null || Math.abs(c - x) < Math.abs(bx - x))) bx = c;
+      }
+      for (const c of [o.bottom + gap + hh, o.top - gap - hh, o.top + hh, o.bottom - hh, midY]) {
+        if (Math.abs(c - y) <= snap && (by === null || Math.abs(c - y) < Math.abs(by - y))) by = c;
+      }
+    }
+    if (bx !== null) x = fitX(bx);
+    if (by !== null) y = fitY(by);
+  }
+  const EPS = 0.5;
+  const hits = (cx, cy) =>
+    others.some((o) => cx + hw + gap > o.left + EPS && cx - hw - gap < o.right - EPS && cy + hh + gap > o.top + EPS && cy - hh - gap < o.bottom - EPS);
+  if (!hits(x, y)) return { x, y };
+  // The nearest free spot has each coordinate either unchanged or touching an
+  // obstacle edge (or the screen edge, via fitX/fitY), so trying every such
+  // combination finds it.
+  const xs = [x];
+  const ys = [y];
+  for (const o of others) {
+    xs.push(o.left - gap - hw, o.right + gap + hw);
+    ys.push(o.top - gap - hh, o.bottom + gap + hh);
+  }
+  let best = null;
+  for (const x0 of xs) {
+    for (const y0 of ys) {
+      const cx = fitX(x0);
+      const cy = fitY(y0);
+      if (hits(cx, cy)) continue;
+      const d = Math.hypot(cx - x, cy - y);
+      if (!best || d < best.d) best = { x: cx, y: cy, d };
+    }
+  }
+  return best ? { x: best.x, y: best.y } : { x, y };
 }
 export function normalizeGameKeys(keys) {
   if (!Array.isArray(keys)) return null;
@@ -1596,7 +1656,9 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   const editPad = el('button', { type: 'button', class: 'hktPadEdit', 'aria-pressed': 'false', text: tr('gameEdit') });
   const undoPad = el('button', { type: 'button', class: 'hktPadUndo', 'aria-label': tr('gameUndo') }, [el('span', { 'aria-hidden': 'true', text: '↶' }), el('span', { text: tr('gameUndo') })]);
   undoPad.hidden = true;
-  const padTools = el('div', { class: 'hktPadTools' }, [undoPad, editPad, closePad]);
+  const resetPad = el('button', { type: 'button', class: 'hktPadReset', text: tr('gameReset') });
+  resetPad.hidden = true;
+  const padTools = el('div', { class: 'hktPadTools' }, [undoPad, resetPad, editPad, closePad]);
   const padNote = el('div', { class: 'hktPadNote', role: 'status' });
   // Buttons the user placed somewhere sit in `free`; the rest stay in the
   // bottom-left group. The tools come last so a placed button never covers them.
@@ -1652,8 +1714,48 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     padNote.classList.toggle('warn', game.editing && game.shared === false);
     undoPad.hidden = !game.editing;
     undoPad.disabled = undo.size === 0;
+    resetPad.hidden = !game.editing;
+    resetPad.disabled = Object.keys(game.pos).length === 0;
     if (!picker.hidden) renderPicker();
+    settlePlaced();
   }
+  // Rects (relative to the screen) a placed control must keep clear of: the
+  // bottom-left group, the cross, the other placed buttons, the tools and the
+  // window-view badge.
+  function rectOf(node, box) {
+    if (!node || node.hidden || !node.isConnected) return null;
+    const r = node.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    return { left: r.left - box.left, top: r.top - box.top, right: r.right - box.left, bottom: r.bottom - box.top };
+  }
+  function fixedRects(box, except = null) {
+    const nodes = [...actions.children, padTools, windowBadge];
+    if (!cross.classList.contains('hktPlaced')) nodes.push(cross);
+    return nodes.filter((n) => n !== except).map((n) => rectOf(n, box)).filter(Boolean);
+  }
+  // Stored spots are fractions of the screen, so on another screen shape two
+  // controls can land on each other. Shift them apart for display only (the
+  // saved spot stays), cross first, then buttons in their order.
+  function settlePlaced() {
+    if (pad.hidden || game.dragging) return;
+    const box = pad.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    const taken = fixedRects(box);
+    const placed = [cross, ...free.children].filter((n) => n.classList.contains('hktPlaced'));
+    for (const node of placed) {
+      const xy = game.pos[node === cross ? PAD_CROSS : node.dataset.code];
+      const r = rectOf(node, box);
+      if (!xy || !r) continue;
+      const w = r.right - r.left;
+      const h = r.bottom - r.top;
+      const p = snapPlacement({ x: xy[0] * box.width, y: xy[1] * box.height, w, h }, taken, box, { snap: 0 });
+      node.style.setProperty('--fx', String(p.x / box.width));
+      node.style.setProperty('--fy', String(p.y / box.height));
+      taken.push({ left: p.x - w / 2, top: p.y - h / 2, right: p.x + w / 2, bottom: p.y + h / 2 });
+    }
+  }
+  window.addEventListener('resize', () => settlePlaced());
+  new MutationObserver(() => settlePlaced()).observe(windowBadge, { attributes: true, attributeFilter: ['hidden'], childList: true });
   // Edit mode: drag a button (or the arrow cross) anywhere on the screen; it
   // stays fully on screen. Its spot is saved to the shared store on release,
   // as a fraction of the screen. A tap on a button's − badge removes it.
@@ -1678,11 +1780,12 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
           node.classList.add('dragging');
           if (node.parentNode === actions) free.append(node);
         }
+        // Magnet: stick to nearby controls, never overlap them.
         const box = pad.getBoundingClientRect();
-        const clampTo = (v, half, size) => Math.max(half, Math.min(size - half, v));
-        const cx = clampTo(ev.clientX - grab.x - box.left, r0.width / 2, box.width);
-        const cy = clampTo(ev.clientY - grab.y - box.top, r0.height / 2, box.height);
-        xy = [cx / box.width, cy / box.height];
+        const movable = [cross, ...free.children].filter((n) => n !== node && n.classList.contains('hktPlaced'));
+        const others = [...fixedRects(box, node), ...movable.map((n) => rectOf(n, box)).filter(Boolean)];
+        const p = snapPlacement({ x: ev.clientX - grab.x - box.left, y: ev.clientY - grab.y - box.top, w: r0.width, h: r0.height }, others, box);
+        xy = [p.x / box.width, p.y / box.height];
         placeAt(node, xy);
       };
       const finish = (ev) => {
@@ -1750,6 +1853,11 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     if (game.pos[code]) changeGamePos((pos) => { delete pos[code]; return pos; });
   };
   const addKey = (code) => changeGameKeys((keys) => (keys.includes(code) ? keys : [...keys, code]), true);
+  // Every button back to the bottom-left group and the cross back to the
+  // bottom-right; one undo step brings the spots back.
+  resetPad.addEventListener('click', () => {
+    if (Object.keys(game.pos).length) changeGamePos(() => ({}), true);
+  });
   undoPad.addEventListener('click', () => {
     const prev = undo.pop(snapshot());
     if (!prev) return renderActions();
@@ -2122,6 +2230,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     pad.hidden = !open;
     document.body.classList.toggle('hkt-move-open', open);
     moveButton.setAttribute('aria-pressed', String(open));
+    if (open) settlePlaced();
   }
   moveButton.addEventListener('click', (e) => {
     e.stopPropagation();

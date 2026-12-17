@@ -2882,3 +2882,24 @@ body.hkt-window-mode #stage {
   cursor: grabbing;
   background: rgba(59, 130, 246, 0.35);
 }
+/* Game mode reset-spots button (edit mode only). */
+#hktMovePad .hktPadReset {
+  height: 46px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 15px;
+}
+#hktMovePad .hktPadReset[hidden] {
+  display: none;
+}
+#hktMovePad .hktPadReset:disabled {
+  opacity: 0.4;
+}
+/* The window-view badge (e.g. "MapleStory ×") sits where the game-mode tools
+   are; while it shows, move the tools and the note below it so both work. */
+body:has(#hktWindowBadge:not([hidden])) #hktMovePad .hktPadTools {
+  top: calc(max(12px, env(safe-area-inset-top)) + 106px);
+}
+body:has(#hktWindowBadge:not([hidden])) #hktMovePad .hktPadNote {
+  top: calc(max(12px, env(safe-area-inset-top)) + 160px);
+}

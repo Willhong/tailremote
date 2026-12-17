@@ -260,18 +260,72 @@ if (storeUrl) {
     const posZ = await readPos();
     check('Z can be dragged anywhere: it stays where it was dropped', zNow.placed && !zNow.inGroup && near(zNow.f, zTarget), JSON.stringify(zNow));
     check('Z spot is saved to the shared store as a screen fraction, keys unchanged', near(posZ.KeyZ, zTarget) && (await readStore()).join() === withZ.join(), JSON.stringify(posZ));
-    // Drag the arrow cross from the bottom right to the left side.
-    const crossTarget = [0.2, 0.62];
+    // Drag the arrow cross up from its bottom-right corner to a spot that is
+    // free in portrait and landscape alike (elsewhere it would move aside).
+    const crossTarget = [0.75, 0.62];
     await drag(await center('#hktMovePad [data-dir="ArrowUp"]'), { x: vp.width * crossTarget[0], y: vp.height * crossTarget[1] - 62 }, 8);
     const crossNow = await placedFraction('#hktMovePad .hktPadCross');
     const posCross = await readPos();
-    check('the arrow cross moves as one piece in edit mode', crossNow.placed && crossNow.f[0] < 0.5 && near(posCross.cross, crossNow.f, 0.01), JSON.stringify({ crossNow, cross: posCross.cross }));
+    check('the arrow cross moves as one piece in edit mode', crossNow.placed && crossNow.f[0] > 0.6 && Math.abs(crossNow.f[1] - crossTarget[1]) < 0.03 && near(posCross.cross, crossNow.f, 0.01), JSON.stringify({ crossNow, cross: posCross.cross }));
     check('dragging in edit mode sends no keys', keyFrames(await frames()).length === 0);
     // Drop near the edge: the button stays fully on screen.
     await drag(await center('#hktMovePad .hktPadAlt'), { x: vp.width - 2, y: 2 }, 9);
     const altRect = await page.evaluate(() => { const r = document.querySelector('#hktMovePad .hktPadAlt').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; });
     check('a button dropped at the screen edge stays fully on screen', altRect.l >= 0 && altRect.t >= 0 && altRect.r <= vp.width + 0.5 && altRect.b <= vp.height + 0.5, JSON.stringify(altRect));
+    const rectsOf = (pg) => pg.evaluate(() => {
+      const box = (n) => { const r = n.getBoundingClientRect(); return { name: n.dataset.code || n.className, l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+      const nodes = [...document.querySelectorAll('#hktMovePad .hktPadAction, #hktMovePad .hktPadAdd, #hktMovePad .hktPadCross')];
+      const tools = [...document.querySelectorAll('#hktMovePad .hktPadTools > button')].filter((n) => !n.hidden);
+      return { controls: nodes.map(box), tools: tools.map(box) };
+    });
+    const hitPairs = ({ controls, tools }) => {
+      const all = [...controls, ...tools];
+      const out = [];
+      for (let i = 0; i < controls.length; i++) for (let j = i + 1; j < all.length; j++) {
+        const a = all[i], b = all[j];
+        if (a.l < b.r - 0.5 && a.r > b.l + 0.5 && a.t < b.b - 0.5 && a.b > b.t + 0.5) out.push(a.name + '×' + b.name);
+      }
+      return out;
+    };
+    // Magnet: drop Alt 10px short of touching Z's right side, 6px low.
+    const zBox = await page.evaluate(() => { const r = document.querySelector('#hktMovePad .hktPadAction[data-code="KeyZ"]').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; });
+    await drag(await center('#hktMovePad .hktPadAlt'), { x: zBox.r + 8 + 32 + 10, y: (zBox.t + zBox.b) / 2 + 6 }, 13);
+    const altSnap = await page.evaluate(() => { const r = document.querySelector('#hktMovePad .hktPadAlt').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; });
+    check('magnet: Alt dropped near Z sticks to its side, lined up', Math.abs(altSnap.l - zBox.r - 8) < 1.5 && Math.abs(altSnap.t - zBox.t) < 1.5, JSON.stringify({ zBox, altSnap }));
+    // No overlap: drop Alt right on top of Z; Alt moves aside, Z stays.
+    const zMid = await center('#hktMovePad .hktPadAction[data-code="KeyZ"]');
+    await drag(await center('#hktMovePad .hktPadAlt'), { x: zMid.x - 6, y: zMid.y + 4 }, 14, '2b-dragging-onto');
+    const afterOnto = await rectsOf(page);
+    const zStill = await page.evaluate(() => { const r = document.querySelector('#hktMovePad .hktPadAction[data-code="KeyZ"]').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; });
+    check('a button dropped on another one moves aside; nothing overlaps', hitPairs(afterOnto).length === 0 && Math.abs(zStill.l - zBox.l) < 1 && Math.abs(zStill.t - zBox.t) < 1, JSON.stringify(hitPairs(afterOnto)));
+    check('no controls overlap each other or the tools on this phone', hitPairs(await rectsOf(page)).length === 0, JSON.stringify(hitPairs(await rectsOf(page))));
     await shot('2b-placed');
+    // The window-view badge ("MapleStory ×") sits at the top; the game-mode
+    // tools move below it so both can be tapped. Shown by hand (no window
+    // list on every host); removed again right after.
+    const badge = await page.evaluate(async () => {
+      const b = document.getElementById('hktWindowBadge');
+      const name = Object.assign(document.createElement('span'), { className: 'hktWindowName', textContent: 'MapleStory' });
+      const x = Object.assign(document.createElement('button'), { className: 'hktWindowExit', textContent: '×', type: 'button' });
+      b.replaceChildren(name, x);
+      b.hidden = false;
+      await new Promise((r) => setTimeout(r, 150));
+      return true;
+    });
+    await shot('2b-window-badge');
+    const badgeRes = await page.evaluate(() => {
+      const b = document.getElementById('hktWindowBadge');
+      const br = b.getBoundingClientRect();
+      const tools = [...document.querySelectorAll('#hktMovePad .hktPadTools > button')].filter((n) => !n.hidden);
+      const tappable = tools.map((t) => { const r = t.getBoundingClientRect(); return t.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); });
+      const xr = b.querySelector('.hktWindowExit').getBoundingClientRect();
+      const exitTappable = b.querySelector('.hktWindowExit').contains(document.elementFromPoint(xr.left + xr.width / 2, xr.top + xr.height / 2));
+      const placedOver = [...document.querySelectorAll('#hktMovePad .hktPlaced')].filter((n) => { const r = n.getBoundingClientRect(); return r.left < br.right && r.right > br.left && r.top < br.bottom && r.bottom > br.top; }).length;
+      b.hidden = true;
+      b.replaceChildren();
+      return { tappable, exitTappable, placedOver };
+    }).catch((e) => ({ error: String(e) }));
+    check('with the window-view badge shown, every game-mode tool and the badge × can be tapped, and no placed button covers the badge', Boolean(badge) && badgeRes.tappable?.every(Boolean) && badgeRes.exitTappable && badgeRes.placedOver === 0, JSON.stringify(badgeRes));
     // Another device with a landscape screen shows the same relative spots.
     const other2 = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, locale: 'ko-KR', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
     await other2.route('**/api/**', (route) => (route.request().method() === 'GET' ? route.continue() : route.abort()));
@@ -283,6 +337,8 @@ if (storeUrl) {
     const z3 = await page3.evaluate(() => { const n = document.querySelector('#hktMovePad .hktPadAction[data-code="KeyZ"]'); const r = n.getBoundingClientRect(); return { placed: n.classList.contains('hktPlaced'), f: [(r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight] }; });
     await page3.screenshot({ path: `${out}/hkt-2b-placed-landscape.png` });
     check('a landscape phone shows Z in the same relative spot', z3.placed && near(z3.f, posZ.KeyZ), JSON.stringify(z3));
+    const landHits = hitPairs(await rectsOf(page3));
+    check('on the landscape phone no controls overlap either', landHits.length === 0, JSON.stringify(landHits));
     await other2.close();
     // Outside edit mode the moved cross still sends arrows.
     await page.tap('#hktMovePad .hktPadEdit');
@@ -309,11 +365,27 @@ if (storeUrl) {
     await sleep(500);
     check('tapping a button body in edit mode does not remove it', (await readStore())?.includes('KeyZ'));
     check('undo button is enabled after a change', await page.isEnabled('#hktMovePad .hktPadUndo'));
+    // Reset spots: everything back to its default place, one undo brings it back.
+    const beforeReset = await readPos();
+    check('reset-spots button is shown in edit mode', await page.isVisible('#hktMovePad .hktPadReset') && await page.isEnabled('#hktMovePad .hktPadReset'));
+    await page.tap('#hktMovePad .hktPadReset');
+    await sleep(900);
+    const resetPos = await readPos();
+    const allHome = await page.evaluate(() => !document.querySelector('#hktMovePad .hktPlaced') && document.querySelectorAll('#hktMovePad .hktPadFree > *').length === 0);
+    await shot('2b-reset');
+    check('reset puts every button back in the group and the cross in its corner, for every device', Object.keys(resetPos).length === 0 && allHome && (await readStore()).join() === withZ.join(), JSON.stringify(resetPos));
+    check('reset-spots is off once nothing is moved', !(await page.isEnabled('#hktMovePad .hktPadReset')));
     const undoStep = async () => {
       await page.tap('#hktMovePad .hktPadUndo');
       await sleep(800);
       return readPos();
     };
+    const u0 = await undoStep();
+    check('one undo brings back every spot from before the reset', JSON.stringify(u0) === JSON.stringify(beforeReset), JSON.stringify(u0));
+    const ua = await undoStep();
+    check('undo moves Alt back to its magnet spot next to Z', near(ua.AltLeft, [((altSnap.l + altSnap.r) / 2) / vp.width, ((altSnap.t + altSnap.b) / 2) / vp.height], 0.005), JSON.stringify(ua));
+    const ub = await undoStep();
+    check('undo again moves Alt back to the top-right corner', ub.AltLeft && ub.AltLeft[0] > 0.8 && ub.AltLeft[1] < 0.2, JSON.stringify(ub));
     const u1 = await undoStep();
     check('undo puts Alt back in the group', !u1.AltLeft && (await placedFraction('#hktMovePad .hktPadAlt')).inGroup, JSON.stringify(u1));
     const u2 = await undoStep();
