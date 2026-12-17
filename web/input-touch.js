@@ -7,6 +7,8 @@ export function trackpadGain(frameWidth, stepPx) {
 }
 
 export function installTouchInput({
+  sendText,
+  getPointerSpeed,
   stage,
   zoom,
   touchViewer,
@@ -161,7 +163,8 @@ export function installTouchInput({
   function moveTrackpad(dx, dy) {
     const { frame, viewport } = zoom;
     if (!frame || !viewport) return;
-    const g = trackpadGain(frame.width, Math.hypot(dx, dy));
+    const speed = Number(getPointerSpeed?.()) || 1;
+    const g = trackpadGain(frame.width, Math.hypot(dx, dy)) * speed;
     state.pos = {
       x: clamp(state.pos.x + (dx * g) / frame.width),
       y: clamp(state.pos.y + (dy * g) / frame.height),
@@ -379,12 +382,12 @@ export function installTouchInput({
         let chunk = '';
         for (const character of value) {
           if (chunk.length + character.length > 1024) {
-            send({ type: 'text', text: chunk });
+            (sendText || ((text) => send({ type: 'text', text })))(chunk);
             chunk = '';
           }
           chunk += character;
         }
-        if (chunk) send({ type: 'text', text: chunk });
+        if (chunk) (sendText || ((text) => send({ type: 'text', text })))(chunk);
         if (latched.size) clearLatched?.();
       }
     }

@@ -1,0 +1,245 @@
+// Usage: node e2e-live.mjs https://<host>.ts.net:7443 <screenshot-dir>  (needs playwright + Chrome)
+// E2E check of the HKT fork viewer against a live TailRemote host.
+// Input frames and clipboard writes are captured and NOT forwarded, so the
+// remote machine receives no keys, clicks or clipboard changes.
+import { chromium } from 'playwright';
+import fs from 'node:fs';
+
+const url = process.argv[2];
+const out = process.argv[3];
+const log = (...a) => console.error(new Date().toISOString().slice(11, 23), ...a);
+const results = [];
+const check = (name, ok, detail = '') => {
+  results.push({ name, status: ok ? 'passed' : 'failed', detail });
+  log(ok ? 'PASS' : 'FAIL', name, detail);
+};
+
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+const context = await browser.newContext({
+  viewport: { width: 390, height: 844 },
+  deviceScaleFactor: 3,
+  isMobile: true,
+  hasTouch: true,
+  locale: 'ko-KR',
+  userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-S901N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36',
+});
+await context.addInitScript(() => {
+  window.__hkt = [];
+  const orig = RTCDataChannel.prototype.send;
+  const dec = new TextDecoder();
+  RTCDataChannel.prototype.send = function (data) {
+    const t = performance.now();
+    let rec = null;
+    if (typeof data === 'string') {
+      try {
+        const j = JSON.parse(data);
+        if (['key', 'text', 'pointer', 'wheel', 'magnify', 'sas'].includes(j.type)) rec = { kind: 'json', ...j };
+      } catch {}
+    } else {
+      const u8 = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      const op = u8[0];
+      if (op >= 1 && op <= 6) {
+        rec = { kind: 'bin', op };
+        if (op === 5 || op === 6) {
+          rec.action = op === 5 ? 'down' : 'up';
+          rec.code = dec.decode(u8.slice(4, 4 + u8[3]));
+          rec.mods = u8[1];
+        }
+        if (op === 1) {
+          const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+          rec.x = dv.getUint16(2, true);
+          rec.y = dv.getUint16(4, true);
+        }
+      }
+    }
+    if (rec) {
+      rec.t = t;
+      window.__hkt.push(rec);
+      return;
+    }
+    return orig.call(this, data);
+  };
+});
+const page = await context.newPage();
+const pageErrors = [];
+page.on('pageerror', (e) => pageErrors.push(String(e)));
+const clipboardPosts = [];
+await page.route('**/api/clipboard', async (route) => {
+  if (route.request().method() === 'POST') {
+    clipboardPosts.push(route.request().postDataJSON());
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+  } else {
+    await route.continue();
+  }
+});
+const cdp = await context.newCDPSession(page);
+const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const center = (sel) => page.evaluate((s) => {
+  const r = document.querySelector(s).getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}, sel);
+const frames = () => page.evaluate(() => window.__hkt.splice(0));
+const keyFrames = (fs) => fs.filter((f) => f.code || f.type === 'key').map((f) => ({ a: f.action, c: f.code, m: f.mods, t: Math.round(f.t) }));
+const shot = (name) => page.screenshot({ path: `${out}/hkt-${name}.png` });
+
+log('[1/8] open viewer', url);
+await page.goto(url, { waitUntil: 'domcontentloaded' });
+await page.waitForFunction(() => {
+  const v = document.querySelector('video');
+  return v && v.videoWidth > 0 && v.currentTime > 0.3;
+}, null, { timeout: 30000 });
+await sleep(800);
+check('viewer connects with fork web', true, await page.evaluate(() => {
+  const v = document.querySelector('video');
+  return v.videoWidth + 'x' + v.videoHeight;
+}));
+check('move button visible on touch viewer', await page.isVisible('#hktMoveButton'));
+await shot('1-dock');
+await frames();
+
+log('[2/8] move pad chord: hold ArrowRight, tap Alt with a second finger');
+await page.tap('#hktMoveButton');
+await sleep(300);
+check('move pad opens', await page.isVisible('#hktMovePad .hktPadCross'));
+const right = await center('#hktMovePad [data-dir="ArrowRight"]');
+const alt = await center('#hktMovePad .hktPadAlt');
+await touch('touchStart', [{ x: right.x, y: right.y, id: 1 }]);
+await sleep(150);
+await touch('touchStart', [{ x: right.x, y: right.y, id: 1 }, { x: alt.x, y: alt.y, id: 2 }]);
+await shot('2-movepad-held');
+await sleep(250);
+await touch('touchEnd', []);
+await sleep(200);
+const chord = keyFrames(await frames());
+log('  frames', JSON.stringify(chord));
+const seq = chord.map((k) => k.a + ':' + k.c);
+check('two-finger chord: arrow down, Alt down (with Alt flag), both released', seq.slice(0, 2).join(' ') === 'down:ArrowRight down:AltLeft' && chord[1].m === 4 && seq.includes('up:ArrowRight') && seq.includes('up:AltLeft') && seq.length === 4, seq.join(' '));
+await touch('touchStart', [{ x: alt.x, y: alt.y, id: 4 }]);
+await sleep(5);
+await touch('touchEnd', []);
+await sleep(200);
+const tap = keyFrames(await frames());
+const altDown = tap.find((k) => k.a === 'down' && k.c === 'AltLeft');
+const altUp = tap.find((k) => k.a === 'up' && k.c === 'AltLeft');
+check('short Alt tap held at least 60 ms', altDown && altUp && altUp.t - altDown.t >= 58, altDown && altUp ? `${altUp.t - altDown.t} ms` : JSON.stringify(tap));
+const arrowDown = chord.find((k) => k.c === 'ArrowRight' && k.a === 'down');
+const arrowUp = chord.find((k) => k.c === 'ArrowRight' && k.a === 'up');
+check('arrow stays down while finger holds', arrowDown && arrowUp && arrowUp.t - arrowDown.t >= 300, arrowDown && arrowUp ? `${arrowUp.t - arrowDown.t} ms` : 'missing');
+await page.tap('#hktMovePad .hktPadClose');
+await sleep(200);
+check('move pad closes', !(await page.isVisible('#hktMovePad .hktPadCross')));
+
+log('[3/8] soft keyboard bar');
+await page.tap('#dockKeyboard');
+await sleep(400);
+const bar = await page.evaluate(() => ({
+  visible: !document.getElementById('keyBar').hidden,
+  nav: [...document.querySelectorAll('#keyBar .hktNavRow button')].map((b) => b.textContent),
+  holds: [...document.querySelectorAll('#keyBar [data-hkt-hold]')].map((b) => b.getAttribute('data-hkt-hold')),
+}));
+check('key bar shows navigation row', bar.visible && bar.nav.join(',') === '문장,Home,End,PgUp,PgDn,⌫,⏎', bar.nav.join(','));
+check('key bar arrows and Alt are hold keys', ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'AltLeft'].every((c) => bar.holds.includes(c)), bar.holds.join(','));
+await shot('3-keybar');
+await frames();
+const up = await center('#keyBar [data-hkt-hold="ArrowUp"]');
+await touch('touchStart', [{ x: up.x, y: up.y, id: 3 }]);
+await sleep(220);
+await touch('touchEnd', []);
+await sleep(150);
+const upFrames = keyFrames(await frames()).filter((k) => k.c === 'ArrowUp');
+check('key bar ArrowUp is held for the touch duration', upFrames.length === 2 && upFrames[1].t - upFrames[0].t >= 200, upFrames.length === 2 ? `${upFrames[1].t - upFrames[0].t} ms` : JSON.stringify(upFrames));
+const home = await center('#keyBar .hktNavRow [data-code="Home"]');
+await page.touchscreen.tap(home.x, home.y);
+await sleep(150);
+const homeFrames = keyFrames(await frames()).map((k) => k.a + ':' + k.c);
+check('Home key sends a tap', homeFrames.join(' ') === 'down:Home up:Home', homeFrames.join(' '));
+
+log('[4/8] sentence box with loose jamo');
+await page.tap('#keyBar .hktSentenceKey');
+await sleep(300);
+check('sentence box opens', await page.isVisible('#hktComposer textarea'));
+await page.fill('#hktComposer textarea', 'ㅎㅏㄴㄱㅡㄹ abc');
+await shot('4-sentence');
+await page.tap('#hktComposer .hktComposerSend');
+await sleep(200);
+const sentence = (await frames()).filter((f) => f.type === 'text').map((f) => f.text);
+check('sentence assembles jamo and sends once', sentence.join('|') === '한글 abc', sentence.join('|'));
+
+log('[5/8] settings: game Hangul paste');
+await page.evaluate(() => document.getElementById('hktControlsButton').click());
+await sleep(200);
+check('settings sheet opens', await page.isVisible('#hktSheet'));
+await page.evaluate(() => {
+  const boxes = document.querySelectorAll('#hktSheet input[type="checkbox"]');
+  boxes[1].click();
+});
+await sleep(100);
+await shot('5-settings');
+await page.evaluate(() => document.getElementById('hktControlsButton').click());
+await page.evaluate(() => { document.getElementById('hktComposer').hidden = false; });
+await page.fill('#hktComposer textarea', '안녕 hi');
+await page.evaluate(() => document.querySelector('#hktComposer .hktComposerSend').click());
+await sleep(1200);
+const pasteFrames = await frames();
+const pasteKeys = keyFrames(pasteFrames).map((k) => k.a + ':' + k.c);
+check('Hangul goes to remote clipboard', clipboardPosts.length === 1 && clipboardPosts[0].text === '안녕', JSON.stringify(clipboardPosts));
+check('then Ctrl+V on Windows host', pasteKeys.join(' ') === 'down:ControlLeft down:KeyV up:KeyV up:ControlLeft', pasteKeys.join(' '));
+const rest = pasteFrames.filter((f) => f.type === 'text').map((f) => f.text);
+check('non-Hangul part is typed after the paste', rest.join('|') === ' hi', rest.join('|'));
+
+log('[6/8] view-only blocks input');
+await page.evaluate(() => {
+  document.getElementById('hktComposer').querySelector('.hktComposerClose').click();
+  document.getElementById('hktControlsButton').click();
+  document.querySelectorAll('#hktSheet input[type="checkbox"]')[0].click();
+  document.getElementById('hktControlsButton').click();
+});
+await sleep(200);
+await frames();
+check('view-only badge shows', await page.isVisible('#hktViewOnlyBadge'));
+await shot('6-viewonly');
+await page.touchscreen.tap(195, 300);
+await sleep(600);
+const vo = await frames();
+check('no input frames while view-only', vo.length === 0, `${vo.length} frames`);
+await page.evaluate(() => {
+  document.getElementById('hktControlsButton').click();
+  document.querySelectorAll('#hktSheet input[type="checkbox"]')[0].click();
+  document.getElementById('hktControlsButton').click();
+});
+
+log('[7/8] pointer speed');
+async function swipe(dx) {
+  await frames();
+  const y = 300;
+  const x0 = 195 - dx / 2;
+  await touch('touchStart', [{ x: x0, y, id: 9 }]);
+  for (let i = 1; i <= 10; i++) {
+    await touch('touchMove', [{ x: x0 + (dx * i) / 10, y, id: 9 }]);
+    await sleep(16);
+  }
+  await touch('touchEnd', []);
+  await sleep(300);
+  const moves = (await frames()).filter((f) => f.op === 1);
+  return moves.length > 1 ? moves.at(-1).x - moves[0].x : 0;
+}
+const base = await swipe(60);
+await page.evaluate(() => {
+  document.getElementById('hktControlsButton').click();
+  const r = document.querySelector('#hktSheet input[type="range"]');
+  r.value = '2';
+  r.dispatchEvent(new Event('input', { bubbles: true }));
+  document.getElementById('hktControlsButton').click();
+});
+const fast = await swipe(-60);
+const ratio = base ? Math.abs(fast / base) : 0;
+check('pointer speed ×2 doubles cursor travel', ratio > 1.7 && ratio < 2.3, `×1=${base} ×2=${fast} ratio=${ratio.toFixed(2)}`);
+
+log('[8/8] page errors');
+check('no page errors', pageErrors.length === 0, pageErrors.join(' | '));
+fs.writeFileSync(`${out}/hkt-e2e.json`, JSON.stringify(results, null, 2));
+await browser.close();
+const failed = results.filter((r) => r.status !== 'passed').length;
+log(`done: ${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

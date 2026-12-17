@@ -18,10 +18,14 @@ const buttonBits = [1, 4, 2, 8, 16];
 const isMetaCode = (code) => code === 'MetaLeft' || code === 'MetaRight';
 const clamp = (n) => Math.max(0, Math.min(1, n));
 
-export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, send, cancelPending, mode, getHost, onBeforePaste, onRemoteClipboardAction }) {
+// HKT fork: event types that change the remote machine. View-only drops them.
+const REMOTE_INPUT_TYPES = new Set(['pointer', 'key', 'wheel', 'text', 'magnify', 'sas']);
+
+export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, send, cancelPending, mode, getHost, onBeforePaste, onRemoteClipboardAction, isViewOnly, getPointerSpeed }) {
   const rawTransmit = send;
   let wireButtons = 0;
   function transmit(event) {
+    if (isViewOnly?.() && REMOTE_INPUT_TYPES.has(event?.type)) return true;
     const ok = rawTransmit(event);
     if (event?.type === 'pointer') {
       if (ok === false) {
@@ -37,7 +41,9 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   let pendingInput = null;
   let inputGeneration = 0;
   let queuedMove = null;
+  let enqueueCount = 0;
   function enqueue(command) {
+    enqueueCount++;
     if (!pendingInput) {
       const result = command();
       if (!result?.then) return result;
@@ -72,7 +78,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     queuedMove = null;
     enqueue(() => transmit(event));
   };
-  function paste(command, payloadPromise, onCancel) {
+  function paste(command, payloadPromise, onCancel, syncOptions) {
     const generation = inputGeneration;
     const prev = pendingInput;
     const ready = (async () => {
@@ -83,7 +89,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     })();
     let syncPromise;
     try {
-      syncPromise = Promise.resolve(onBeforePaste(ready)).catch(() => false);
+      syncPromise = Promise.resolve(onBeforePaste(ready, syncOptions)).catch(() => false);
     } catch {
       syncPromise = Promise.resolve(false);
     }
@@ -557,6 +563,8 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     closeSoftKeyboard,
     isSoftKeyboardOpen,
   } = installTouchInput({
+    sendText: (text) => textSender(text),
+    getPointerSpeed,
     stage,
     zoom,
     touchViewer,
@@ -580,7 +588,15 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     onRemoteClipboardAction,
   });
 
+  // HKT fork: soft-keyboard text goes through a replaceable sender so a
+  // host-specific path (clipboard paste for games) can take over.
+  const defaultTextSender = (text) => send({ type: 'text', text });
+  let textSender = defaultTextSender;
+  const releaseListeners = new Set();
   function releaseAll(emitWire = true) {
+    for (const fn of releaseListeners) {
+      try { fn(); } catch {}
+    }
     cancelPending?.();
     rawTransmit.cancelPending?.();
     cancelSoftKeyboard();
@@ -626,6 +642,45 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   return {
     releaseAll,
     sendSas,
+    // HKT fork: press/release a key independently so on-screen buttons can
+    // hold arrows and Alt for as long as a finger stays down.
+    keyDown(code) {
+      if (!code) return;
+      held.add(code);
+      key('down', code, 0);
+    },
+    keyUp(code) {
+      if (!code || !held.delete(code)) return;
+      key('up', code, 0);
+      if (latched.size && !modifierBits[code]) clearLatched();
+    },
+    sendText(text) {
+      if (text) textSender(text);
+    },
+    sendRawText: defaultTextSender,
+    setTextSender(fn) {
+      textSender = typeof fn === 'function' ? fn : defaultTextSender;
+    },
+    // Put text on the remote clipboard, then press the paste chord. `text`
+    // may be a promise of a clipboard payload so callers can delay or batch.
+    pasteText(text, modCode) {
+      if (!text || !onBeforePaste || isViewOnly?.()) return false;
+      const payload = typeof text === 'string' ? Promise.resolve({ kind: 'text', text }) : text;
+      const combo = () => {
+        const pressed = !wireHeld.has(modCode);
+        if (pressed) emitKey('down', modCode, 0);
+        emitKey('down', 'KeyV', 0);
+        emitKey('up', 'KeyV', 0);
+        if (pressed) emitKey('up', modCode, 0);
+      };
+      paste(combo, payload, undefined, { force: true });
+      return true;
+    },
+    queueMark: () => enqueueCount,
+    onReleaseAll(fn) {
+      releaseListeners.add(fn);
+      return () => releaseListeners.delete(fn);
+    },
     openSoftKeyboard,
     closeSoftKeyboard,
     isSoftKeyboardOpen,

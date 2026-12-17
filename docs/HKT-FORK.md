@@ -1,0 +1,44 @@
+# HKT fork
+
+This fork of [LewisOrton/tailremote](https://github.com/LewisOrton/tailremote) adds controls from the LAN Viewer at vnc.hktlabs.com to the TailRemote web viewer. Only the web viewer changes. The hosts (macOS, Windows, Linux) are the upstream ones.
+
+## What the fork adds
+
+| Feature | Where | Behavior |
+|---|---|---|
+| Move keys | Dock button left of the mouse dock (touch) | Shows the arrow keys and Alt without the soft keyboard. A key stays down while a finger holds it. Two fingers can chord, for example an arrow plus Alt. |
+| Held keys in the key bar | Soft-keyboard bar | The arrows and Alt are held while touched instead of being one-shot taps or sticky. Ctrl, Shift and ⌘ stay sticky for the next key. |
+| Minimum tap | Move keys and key bar | Every held key stays down at least 60 ms, so games that poll once per frame do not miss a quick tap. |
+| Navigation row | Soft-keyboard bar | Adds Home, End, PgUp, PgDn, Backspace, Enter and a 문장 (Text) button. |
+| Text box (문장) | Key bar → 문장 | Type and edit a whole sentence, then press Send to send it once. Loose Hangul jamo (ㅎㅏㄴ) from some Android keyboards are joined into syllables. Up to 2,048 characters. |
+| View only | Toolbar → Controls | Drops all mouse, keyboard, wheel and text input from this viewer. A red badge shows while it is on. |
+| Pointer speed | Toolbar → Controls (touch) | Multiplies trackpad cursor speed from ×0.4 to ×3. |
+| Game Hangul input | Toolbar → Controls | Sends Hangul by putting it on the remote clipboard and pressing ⌘V (macOS host) or Ctrl+V. Back-to-back pastes wait about 2.4 s, so a game does not re-read the previous clipboard. Text typed during the wait joins the waiting paste. |
+
+The settings are stored per host in the browser's localStorage under `tailremote.hkt.<host name>`.
+
+Why game Hangul input exists: the macOS host types text as key code 0 with a Unicode string (`PlatformInput.swift`, `case "text"`). Standard text fields show the Hangul, but MapleStory reads key code 0 as "a".
+
+## Code
+
+- `web/hkt-extras.js`: all fork UI and logic (held keys, move pad, text box, settings, Hangul routing, jamo assembly).
+- `web/input.js`, `web/input-touch.js`, `web/mobile-ui.js`, `web/app.js`: small hooks marked `HKT fork`.
+- `web/style.css`: one appended `HKT fork` section.
+- `tests/hkt-extras.test.mjs`: unit tests. `scripts/hkt/e2e-live.mjs`: a live check against a running host. It runs as a phone-sized Chrome, captures input frames and clipboard writes, and does not forward them.
+
+## Build and deploy
+
+```sh
+ESBUILD_PATH=/path/to/esbuild-0.28.2 scripts/hkt/build-web.sh /tmp/trweb
+```
+
+**Windows host:** copy `/tmp/trweb/Web/*` over `C:\Program Files\TailRemote\Web\`. The host reads the files on every request, so no restart is needed. A host update reinstalls the official `Web`, so copy the files again after each update.
+
+**macOS host:** the web files are inside the signed app bundle (`TailRemote.app/Contents/Resources/Web`). Editing them breaks the code signature seal, which can revoke Screen Recording and Accessibility permissions. Do not edit the bundle in place.
+
+## Sync with upstream
+
+```sh
+git fetch upstream && git merge upstream/main
+node --test tests/*.test.mjs
+```

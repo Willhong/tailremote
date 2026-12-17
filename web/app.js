@@ -7,6 +7,7 @@ import { installInput } from './input.js';
 import { installTransfer } from './transfer.js';
 import { installMobileUI } from './mobile-ui.js';
 import { installPanels } from './panels.js';
+import { installHktExtras } from './hkt-extras.js';
 import {
   $,
   clearCompletedUpdateVersion,
@@ -92,7 +93,7 @@ function startViewer() {
   const stage = $('stage');
   const toolbar = $('toolbar');
   const panel = $('panel');
-  let host, display, prefs, input, panels, transfer, displaySwitcher;
+  let host, display, prefs, input, panels, transfer, displaySwitcher, hkt;
   let hideTimer;
   let viewerHz = 60;
   let selectionGeneration = 0;
@@ -616,7 +617,10 @@ function startViewer() {
     cancelPending: () => current?.sendInput.cancelPending?.(),
     onBeforePaste: transfer.syncClipboardBeforePaste,
     onRemoteClipboardAction: transfer.noteRemoteClipboardAction,
+    isViewOnly: () => hkt?.isViewOnly() ?? false,
+    getPointerSpeed: () => hkt?.pointerSpeed() ?? 1,
   });
+  hkt = installHktExtras({ input, getHost, touchViewer, toolbar, restoreStageFocus });
   panels = installPanels({
     panel,
     toolbar,
@@ -674,6 +678,7 @@ function startViewer() {
     save,
     closePanel: panels.closePanel,
     restoreStageFocus,
+    decorateKeyBar: hkt.decorateKeyBar,
   });
 
   window.addEventListener('popstate', load);

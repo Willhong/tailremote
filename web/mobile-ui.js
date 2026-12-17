@@ -18,6 +18,7 @@ export function installMobileUI({
   save,
   closePanel,
   restoreStageFocus,
+  decorateKeyBar,
 }) {
   const mouseDock = $('mouseDock');
   const dockKeyboard = $('dockKeyboard');
@@ -343,6 +344,7 @@ export function installMobileUI({
     const addTap = (row, code, label) => {
       const b = el('button', label);
       b.type = 'button';
+      b.setAttribute?.('data-code', code);
       preventBlur(b);
       b.onclick = () => input.keyTap(code);
       row.append(b);
@@ -351,6 +353,7 @@ export function installMobileUI({
     const addMod = (row, code, label) => {
       const b = el('button', label);
       b.type = 'button';
+      b.setAttribute?.('data-code', code);
       b.setAttribute('aria-pressed', String(input.hasModifier(code)));
       preventBlur(b);
       b.onclick = () => input.toggleModifier(code);
@@ -399,6 +402,7 @@ export function installMobileUI({
     };
     botRow.append(hideBtn);
     keyBar.append(topRow, botRow);
+    decorateKeyBar?.(keyBar);
   }
 
   softKeyboard.addEventListener('focus', () => {
