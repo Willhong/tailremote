@@ -43,8 +43,8 @@ const STRINGS = {
     gameEdit: '편집',
     gameDone: '완료',
     gameUndo: '되돌리기',
-    gameEditHint: '끌어서 위치를 바꾸고, −를 눌러 뺍니다',
-    gameMove: '끌어서 위치 변경',
+    gameEditHint: '버튼과 방향키를 화면 어디로든 끌어 옮기고, −를 눌러 뺍니다',
+    gameMove: '끌어서 화면 어디로든 이동',
     gameAdd: '버튼 추가',
     gameRemove: '빼기',
     gamePickTitle: '게임 모드 버튼',
@@ -129,8 +129,8 @@ const STRINGS = {
     gameEdit: 'Edit',
     gameDone: 'Done',
     gameUndo: 'Undo',
-    gameEditHint: 'Drag to move, tap − to remove',
-    gameMove: 'drag to move',
+    gameEditHint: 'Drag buttons and arrows anywhere, tap − to remove',
+    gameMove: 'drag anywhere on screen',
     gameAdd: 'Add button',
     gameRemove: 'Remove',
     gamePickTitle: 'Game mode buttons',
@@ -752,6 +752,23 @@ export function createUndoStack(max = 50) {
     },
   };
 }
+// Free positions of game-mode controls: { code | 'cross': [fx, fy] }, the
+// control's center as a fraction (0-1) of the screen, so every device size
+// shows it in the same relative spot. Keys come out sorted so equal maps
+// compare equal.
+export const PAD_CROSS = 'cross';
+export function normalizeGamePos(pos) {
+  if (!pos || typeof pos !== 'object' || Array.isArray(pos)) return null;
+  const out = {};
+  for (const code of Object.keys(pos).sort()) {
+    if (Object.keys(out).length >= MAX_GAME_KEYS + 1) break;
+    const v = pos[code];
+    if (code !== PAD_CROSS && !GAME_KEY_SET.has(code)) continue;
+    if (!Array.isArray(v) || v.length !== 2 || !v.every((n) => typeof n === 'number' && Number.isFinite(n))) continue;
+    out[code] = v.map((n) => Math.round(Math.max(0, Math.min(1, n)) * 10000) / 10000);
+  }
+  return out;
+}
 export function normalizeGameKeys(keys) {
   if (!Array.isArray(keys)) return null;
   return [...new Set(keys.filter((k) => GAME_KEY_SET.has(k)))].slice(0, MAX_GAME_KEYS);
@@ -785,6 +802,19 @@ export function createLayoutSync({ fetchImpl, storage, configUrl = '/hkt-config.
   function cachePad(pad) {
     try {
       store?.setItem(PAD_CACHE, JSON.stringify(pad));
+    } catch {}
+  }
+  const POS_CACHE = 'tailremote.hkt.gamePos';
+  function cachedPos() {
+    try {
+      const pos = normalizeGamePos(JSON.parse(store?.getItem(POS_CACHE) || 'null'));
+      if (pos) return pos;
+    } catch {}
+    return {};
+  }
+  function cachePos(pos) {
+    try {
+      store?.setItem(POS_CACHE, JSON.stringify(pos));
     } catch {}
   }
   function storeUrl() {
@@ -852,6 +882,35 @@ export function createLayoutSync({ fetchImpl, storage, configUrl = '/hkt-config.
       }
     },
     cachedPad,
+    // Free button positions live in the same store under `pos`.
+    cachedPos,
+    async pullPos() {
+      const url = await storeUrl();
+      if (!url) return { pos: cachedPos(), shared: false };
+      try {
+        const res = await doFetch(url, { cache: 'no-store' });
+        if (!res.ok) throw new Error(String(res.status));
+        const pos = normalizeGamePos((await res.json())?.pos) || {};
+        cachePos(pos);
+        return { pos, shared: true };
+      } catch {
+        return { pos: cachedPos(), shared: false };
+      }
+    },
+    async updatePos(change) {
+      const latest = await this.pullPos();
+      const pos = normalizeGamePos(change({ ...latest.pos })) || {};
+      cachePos(pos);
+      const url = await storeUrl();
+      if (!url) return { pos, shared: false };
+      try {
+        const res = await doFetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pos }) });
+        if (!res.ok) throw new Error(String(res.status));
+        return { pos: normalizeGamePos((await res.json())?.pos) || pos, shared: true };
+      } catch {
+        return { pos, shared: false };
+      }
+    },
     async push(keys) {
       const clean = normalizeGameKeys(keys) || [];
       cache(clean);
@@ -1539,100 +1598,113 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   undoPad.hidden = true;
   const padTools = el('div', { class: 'hktPadTools' }, [undoPad, editPad, closePad]);
   const padNote = el('div', { class: 'hktPadNote', role: 'status' });
-  pad.append(actions, padTools, padNote, cross);
+  // Buttons the user placed somewhere sit in `free`; the rest stay in the
+  // bottom-left group. The tools come last so a placed button never covers them.
+  const free = el('div', { class: 'hktPadFree' });
+  pad.append(actions, cross, free, padTools, padNote);
   viewer.append(pad);
 
   const layoutSync = createLayoutSync();
-  const game = { keys: layoutSync.cached(), shared: null, editing: false, dragging: false, pending: null };
+  const game = { keys: layoutSync.cached(), pos: layoutSync.cachedPos(), shared: null, editing: false, dragging: false, pending: null, pendingPos: null };
   const undo = createUndoStack();
+  const snapshot = () => ({ keys: [...game.keys], pos: { ...game.pos } });
   const picker = el('div', { id: 'hktKeyPicker', role: 'dialog', 'aria-label': tr('gamePickTitle') });
   picker.hidden = true;
   viewer.append(picker);
 
+  function placeAt(node, xy) {
+    node.classList.toggle('hktPlaced', Boolean(xy));
+    if (xy) {
+      node.style.setProperty('--fx', String(xy[0]));
+      node.style.setProperty('--fy', String(xy[1]));
+    } else {
+      node.style.removeProperty('--fx');
+      node.style.removeProperty('--fy');
+    }
+  }
   function renderActions() {
     held.releaseAll();
-    const nodes = game.keys.map((code) => {
+    const grouped = [];
+    const placed = [];
+    for (const code of game.keys) {
       const b = el('button', { type: 'button', class: 'hktPadKey hktPadAction' + (code === 'AltLeft' ? ' hktPadAlt' : ''), 'data-code': code, 'aria-label': keyLabel(code) });
       b.append(el('span', { class: 'hktPadLabel', text: keyLabel(code) }));
       if (game.editing) {
         b.append(el('span', { class: 'hktPadRemove', 'aria-hidden': 'true', text: '−' }));
         b.setAttribute('aria-label', keyLabel(code) + ', ' + tr('gameMove'));
-        bindSort(b, code);
+        bindPlace(b, code);
       } else {
         bindHold(b, code);
       }
-      return b;
-    });
+      placeAt(b, game.pos[code]);
+      (game.pos[code] ? placed : grouped).push(b);
+    }
     if (game.editing && game.keys.length < MAX_GAME_KEYS) {
       const add = el('button', { type: 'button', class: 'hktPadKey hktPadAdd', 'aria-label': tr('gameAdd'), text: '+' });
       add.addEventListener('click', () => setPicker(true));
-      nodes.push(add);
+      grouped.push(add);
     }
-    actions.replaceChildren(...nodes);
+    actions.replaceChildren(...grouped);
+    free.replaceChildren(...placed);
+    placeAt(cross, game.pos[PAD_CROSS]);
+    cross.setAttribute('aria-label', game.editing ? tr('move') + ', ' + tr('gameMove') : tr('move'));
     padNote.textContent = game.editing ? tr('gameEditHint') + ' · ' + tr(game.shared === false ? 'gameLocal' : 'gameShared') : '';
     padNote.classList.toggle('warn', game.editing && game.shared === false);
     undoPad.hidden = !game.editing;
     undoPad.disabled = undo.size === 0;
     if (!picker.hidden) renderPicker();
   }
-  // Edit mode: drag a button onto another one to swap places; a tap on its
-  // − badge removes it. The order is saved to the shared store on release.
-  function bindSort(b, code) {
-    b.addEventListener('pointerdown', (e) => {
-      if (e.button > 0 || game.dragging) return;
+  // Edit mode: drag a button (or the arrow cross) anywhere on the screen; it
+  // stays fully on screen. Its spot is saved to the shared store on release,
+  // as a fraction of the screen. A tap on a button's − badge removes it.
+  function bindPlace(node, code) {
+    node.addEventListener('pointerdown', (e) => {
+      if (!game.editing || e.button > 0 || game.dragging) return;
       e.preventDefault();
-      const onRemove = Boolean(e.target.closest?.('.hktPadRemove'));
+      e.stopPropagation();
+      const onRemove = code !== PAD_CROSS && Boolean(e.target.closest?.('.hktPadRemove'));
       const start = { x: e.clientX, y: e.clientY };
-      const r0 = b.getBoundingClientRect();
-      const grab = { x: e.clientX - r0.left, y: e.clientY - r0.top };
-      let moved = false;
-      // Moving the button in the DOM drops pointer capture, so follow the
-      // pointer on the window instead.
+      const r0 = node.getBoundingClientRect();
+      const grab = { x: e.clientX - (r0.left + r0.width / 2), y: e.clientY - (r0.top + r0.height / 2) };
+      let xy = null;
+      // Moving the button out of its group drops pointer capture, so follow
+      // the pointer on the window instead.
       const id = e.pointerId;
       const follow = (ev) => {
         if (ev.pointerId !== id) return;
-        if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 8) return;
-        if (!moved) {
-          moved = true;
+        if (!xy && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 8) return;
+        if (!xy) {
           game.dragging = true;
-          b.classList.add('dragging');
+          node.classList.add('dragging');
+          if (node.parentNode === actions) free.append(node);
         }
-        const nodes = [...actions.querySelectorAll('.hktPadAction')];
-        const over = nodes.find((n) => {
-          if (n === b) return false;
-          const r = n.getBoundingClientRect();
-          return ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
-        });
-        if (over) {
-          if (nodes.indexOf(over) > nodes.indexOf(b)) over.after(b);
-          else over.before(b);
-        }
-        b.style.transform = '';
-        const r = b.getBoundingClientRect();
-        b.style.transform = `translate(${ev.clientX - grab.x - r.left}px, ${ev.clientY - grab.y - r.top}px) scale(1.08)`;
+        const box = pad.getBoundingClientRect();
+        const clampTo = (v, half, size) => Math.max(half, Math.min(size - half, v));
+        const cx = clampTo(ev.clientX - grab.x - box.left, r0.width / 2, box.width);
+        const cy = clampTo(ev.clientY - grab.y - box.top, r0.height / 2, box.height);
+        xy = [cx / box.width, cy / box.height];
+        placeAt(node, xy);
       };
       const finish = (ev) => {
         if (ev.pointerId !== id) return;
         window.removeEventListener('pointermove', follow, true);
         window.removeEventListener('pointerup', finish, true);
         window.removeEventListener('pointercancel', finish, true);
-        b.classList.remove('dragging');
-        b.style.transform = '';
+        node.classList.remove('dragging');
         game.dragging = false;
-        if (!moved) {
-          if (onRemove && ev.type === 'pointerup') removeKey(code);
-          return;
-        }
-        const order = [...actions.querySelectorAll('.hktPadAction')].map((n) => n.getAttribute('data-code'));
-        const to = order.indexOf(code);
-        if (order.join() !== game.keys.join()) changeGameKeys((keys) => moveGameKey(keys, code, to), true);
-        else if (game.pending) applyLayout(game.pending);
+        if (xy) changeGamePos((pos) => ({ ...pos, [code]: xy }), true);
+        else if (onRemove && ev.type === 'pointerup') removeKey(code);
+        if (game.pending) applyLayout(game.pending);
+        if (game.pendingPos) applyPos(game.pendingPos);
       };
       window.addEventListener('pointermove', follow, true);
       window.addEventListener('pointerup', finish, true);
       window.addEventListener('pointercancel', finish, true);
-    });
+    }, code === PAD_CROSS);
   }
+  // The cross listens in the capture phase so a drag in edit mode wins over
+  // its arrow buttons' own handlers.
+  bindPlace(cross, PAD_CROSS);
   function applyLayout(layout) {
     const { keys, shared } = layout;
     if (game.dragging) {
@@ -1646,19 +1718,44 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
       renderActions();
     }
   }
+  function applyPos(layout) {
+    if (game.dragging) {
+      game.pendingPos = layout;
+      return;
+    }
+    game.pendingPos = null;
+    if (JSON.stringify(layout.pos) !== JSON.stringify(game.pos)) {
+      game.pos = layout.pos;
+      renderActions();
+    }
+  }
   async function changeGameKeys(change, record = false) {
-    if (record) undo.push(game.keys);
+    if (record) undo.push(snapshot());
     game.keys = normalizeGameKeys(change(game.keys)) || [];
     renderActions();
     applyLayout(await layoutSync.update(change));
     renderActions();
   }
-  const removeKey = (code) => changeGameKeys((keys) => keys.filter((k) => k !== code), true);
+  async function changeGamePos(change, record = false) {
+    if (record) undo.push(snapshot());
+    game.pos = normalizeGamePos(change({ ...game.pos })) || {};
+    renderActions();
+    applyPos(await layoutSync.updatePos(change));
+  }
+  // Removing a button also forgets its spot, so adding it again puts it back
+  // in the group; one undo step brings back both.
+  const removeKey = (code) => {
+    undo.push(snapshot());
+    changeGameKeys((keys) => keys.filter((k) => k !== code));
+    if (game.pos[code]) changeGamePos((pos) => { delete pos[code]; return pos; });
+  };
   const addKey = (code) => changeGameKeys((keys) => (keys.includes(code) ? keys : [...keys, code]), true);
   undoPad.addEventListener('click', () => {
-    const keys = undo.pop(game.keys);
-    if (keys) changeGameKeys(() => keys);
-    else renderActions();
+    const prev = undo.pop(snapshot());
+    if (!prev) return renderActions();
+    if (prev.keys.join() !== game.keys.join()) changeGameKeys(() => prev.keys);
+    if (JSON.stringify(normalizeGamePos(prev.pos)) !== JSON.stringify(game.pos)) changeGamePos(() => ({ ...prev.pos }));
+    renderActions();
   });
   let pickFor = null; // joystick input id while the picker maps a joystick button
   function renderPicker() {
@@ -1702,7 +1799,10 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   }
   editPad.addEventListener('click', () => {
     setEditing(!game.editing);
-    if (game.editing) layoutSync.pull().then(applyLayout);
+    if (game.editing) {
+      layoutSync.pull().then(applyLayout);
+      layoutSync.pullPos().then(applyPos);
+    }
   });
   renderActions();
   for (const node of [picker]) node.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -2017,6 +2117,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
       if (game.editing) setEditing(false);
     } else {
       layoutSync.pull().then(applyLayout);
+      layoutSync.pullPos().then(applyPos);
     }
     pad.hidden = !open;
     document.body.classList.toggle('hkt-move-open', open);

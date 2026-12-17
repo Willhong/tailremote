@@ -186,11 +186,15 @@ check('move pad closes', !(await page.isVisible('#hktMovePad .hktPadCross')));
 
 log('[2b/8] game mode: edit buttons, shared with another device');
 const storeUrl = await page.evaluate(() => fetch('/hkt-config.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((c) => (c?.layoutStore ? new URL(c.layoutStore, location.href).href : null)).catch(() => null));
-const readStore = () => page.evaluate((u) => fetch(u, { cache: 'no-store' }).then((r) => r.json()).then((d) => d.keys), storeUrl);
+const readAll = () => page.evaluate((u) => fetch(u, { cache: 'no-store' }).then((r) => r.json()), storeUrl);
+const readStore = () => readAll().then((d) => d.keys);
+const readPos = () => readAll().then((d) => d.pos || {});
+const putStore = (body) => page.evaluate(([u, b]) => fetch(u, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.ok), [storeUrl, body]);
 check('this link knows the shared layout store', Boolean(storeUrl), storeUrl || 'no /hkt-config.json');
 if (storeUrl) {
   const original = await readStore();
-  log('  store', storeUrl, 'keys', JSON.stringify(original));
+  const originalPos = await readPos();
+  log('  store', storeUrl, 'keys', JSON.stringify(original), 'pos', JSON.stringify(originalPos));
   await page.tap('#hktMoveButton');
   await sleep(400);
   await page.tap('#hktMovePad .hktPadEdit');
@@ -230,41 +234,110 @@ if (storeUrl) {
     await page.touchscreen.tap(p.x, p.y);
     await sleep(700);
   };
-  if (!already) {
-    const withZ = await readStore();
-    // Drag Z onto the first button: Z takes the first place.
-    const from = await center('#hktMovePad .hktPadAction[data-code="KeyZ"]');
-    const to = await center('#hktMovePad .hktPadAction');
-    await touch('touchStart', [{ x: from.x, y: from.y, id: 7 }]);
+  const drag = async (from, to, id, name) => {
+    await touch('touchStart', [{ x: from.x, y: from.y, id }]);
     for (let i = 1; i <= 12; i++) {
-      await touch('touchMove', [{ x: from.x + ((to.x - from.x) * i) / 12, y: from.y + ((to.y - from.y) * i) / 12, id: 7 }]);
+      await touch('touchMove', [{ x: from.x + ((to.x - from.x) * i) / 12, y: from.y + ((to.y - from.y) * i) / 12, id }]);
       await sleep(16);
-      if (i === 8) await shot('2b-dragging');
+      if (i === 8 && name) await shot(name);
     }
     await touch('touchEnd', []);
-    await sleep(800);
-    const moved = await readStore();
-    check('dragging Z onto the first button moves it first (screen and shared store)', (await domOrder())[0] === 'KeyZ' && moved?.[0] === 'KeyZ' && moved.length === withZ.length, JSON.stringify(moved));
-    await shot('2b-moved');
+    await sleep(900);
+  };
+  const vp = page.viewportSize();
+  const near = (a, b, tol = 0.03) => Array.isArray(a) && Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - b[1]) <= tol;
+  const placedFraction = (sel) => page.evaluate((s) => {
+    const n = document.querySelector(s);
+    const r = n.getBoundingClientRect();
+    return { placed: n.classList.contains('hktPlaced'), inGroup: Boolean(n.closest('.hktPadActions')), f: [(r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight] };
+  }, sel);
+  if (!already) {
+    const withZ = await readStore();
+    // Drag Z out of the bottom-left group to the upper middle of the screen.
+    const zTarget = [0.5, 0.42];
+    await drag(await center('#hktMovePad .hktPadAction[data-code="KeyZ"]'), { x: vp.width * zTarget[0], y: vp.height * zTarget[1] }, 7, '2b-dragging');
+    const zNow = await placedFraction('#hktMovePad .hktPadAction[data-code="KeyZ"]');
+    const posZ = await readPos();
+    check('Z can be dragged anywhere: it stays where it was dropped', zNow.placed && !zNow.inGroup && near(zNow.f, zTarget), JSON.stringify(zNow));
+    check('Z spot is saved to the shared store as a screen fraction, keys unchanged', near(posZ.KeyZ, zTarget) && (await readStore()).join() === withZ.join(), JSON.stringify(posZ));
+    // Drag the arrow cross from the bottom right to the left side.
+    const crossTarget = [0.2, 0.62];
+    await drag(await center('#hktMovePad [data-dir="ArrowUp"]'), { x: vp.width * crossTarget[0], y: vp.height * crossTarget[1] - 62 }, 8);
+    const crossNow = await placedFraction('#hktMovePad .hktPadCross');
+    const posCross = await readPos();
+    check('the arrow cross moves as one piece in edit mode', crossNow.placed && crossNow.f[0] < 0.5 && near(posCross.cross, crossNow.f, 0.01), JSON.stringify({ crossNow, cross: posCross.cross }));
+    check('dragging in edit mode sends no keys', keyFrames(await frames()).length === 0);
+    // Drop near the edge: the button stays fully on screen.
+    await drag(await center('#hktMovePad .hktPadAlt'), { x: vp.width - 2, y: 2 }, 9);
+    const altRect = await page.evaluate(() => { const r = document.querySelector('#hktMovePad .hktPadAlt').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; });
+    check('a button dropped at the screen edge stays fully on screen', altRect.l >= 0 && altRect.t >= 0 && altRect.r <= vp.width + 0.5 && altRect.b <= vp.height + 0.5, JSON.stringify(altRect));
+    await shot('2b-placed');
+    // Another device with a landscape screen shows the same relative spots.
+    const other2 = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, locale: 'ko-KR', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+    await other2.route('**/api/**', (route) => (route.request().method() === 'GET' ? route.continue() : route.abort()));
+    const page3 = await other2.newPage();
+    await page3.goto(url, { waitUntil: 'domcontentloaded' });
+    await page3.waitForSelector('#hktMoveButton', { state: 'attached', timeout: 15000 });
+    await page3.evaluate(() => document.getElementById('hktMoveButton').click());
+    await page3.waitForSelector('#hktMovePad .hktPadAction.hktPlaced[data-code="KeyZ"]', { state: 'attached', timeout: 5000 }).catch(() => {});
+    const z3 = await page3.evaluate(() => { const n = document.querySelector('#hktMovePad .hktPadAction[data-code="KeyZ"]'); const r = n.getBoundingClientRect(); return { placed: n.classList.contains('hktPlaced'), f: [(r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight] }; });
+    await page3.screenshot({ path: `${out}/hkt-2b-placed-landscape.png` });
+    check('a landscape phone shows Z in the same relative spot', z3.placed && near(z3.f, posZ.KeyZ), JSON.stringify(z3));
+    await other2.close();
+    // Outside edit mode the moved cross still sends arrows.
+    await page.tap('#hktMovePad .hktPadEdit');
+    await sleep(200);
+    await frames();
+    const upMoved = await center('#hktMovePad [data-dir="ArrowUp"]');
+    await touch('touchStart', [{ x: upMoved.x, y: upMoved.y, id: 10 }]);
+    await sleep(120);
+    await touch('touchEnd', []);
+    await sleep(200);
+    const upSeq = keyFrames(await frames()).map((k) => k.a + ':' + k.c);
+    check('the moved cross still sends arrow keys when not editing', upSeq.join(' ') === 'down:ArrowUp up:ArrowUp', upSeq.join(' '));
+    const zPlay = await center('#hktMovePad .hktPadAction[data-code="KeyZ"]');
+    await touch('touchStart', [{ x: zPlay.x, y: zPlay.y, id: 11 }]);
+    await sleep(120);
+    await touch('touchEnd', []);
+    await sleep(200);
+    const zSeq = keyFrames(await frames()).map((k) => k.a + ':' + k.c);
+    check('the moved Z button still holds Z when not editing', zSeq.join(' ') === 'down:KeyZ up:KeyZ', zSeq.join(' '));
+    await page.tap('#hktMovePad .hktPadEdit');
+    await sleep(300);
     const zc = await center('#hktMovePad .hktPadAction[data-code="KeyZ"] .hktPadLabel');
     await page.touchscreen.tap(zc.x, zc.y);
     await sleep(500);
     check('tapping a button body in edit mode does not remove it', (await readStore())?.includes('KeyZ'));
     check('undo button is enabled after a change', await page.isEnabled('#hktMovePad .hktPadUndo'));
-    await page.tap('#hktMovePad .hktPadUndo');
-    await sleep(700);
-    const undone = await readStore();
-    check('undo puts Z back in its old place', undone?.join() === withZ.join() && (await domOrder()).join() === withZ.join(), JSON.stringify(undone));
+    const undoStep = async () => {
+      await page.tap('#hktMovePad .hktPadUndo');
+      await sleep(800);
+      return readPos();
+    };
+    const u1 = await undoStep();
+    check('undo puts Alt back in the group', !u1.AltLeft && (await placedFraction('#hktMovePad .hktPadAlt')).inGroup, JSON.stringify(u1));
+    const u2 = await undoStep();
+    check('undo again puts the arrow cross back in its corner', !u2.cross && !(await placedFraction('#hktMovePad .hktPadCross')).placed, JSON.stringify(u2));
+    const u3 = await undoStep();
+    check('undo again puts Z back in the group', !u3.KeyZ && (await placedFraction('#hktMovePad .hktPadAction[data-code="KeyZ"]')).inGroup && (await readStore()).join() === withZ.join(), JSON.stringify(u3));
+    // Remove a placed button: its spot goes too, and one undo brings both back.
+    await drag(await center('#hktMovePad .hktPadAction[data-code="KeyZ"]'), { x: vp.width * 0.5, y: vp.height * 0.42 }, 12);
     await tapRemove('KeyZ');
+    const removedPos = await readPos();
     const removed = await readStore();
-    check('tapping − removes Z from the shared layout', !removed?.includes('KeyZ'), JSON.stringify(removed));
+    check('tapping − removes Z and forgets its spot', !removed?.includes('KeyZ') && !removedPos.KeyZ, JSON.stringify({ removed, removedPos }));
     await page.tap('#hktMovePad .hktPadUndo');
-    await sleep(700);
-    check('undo brings the removed Z back', (await readStore())?.join() === withZ.join());
+    await sleep(900);
+    check('one undo brings Z back in its spot', (await readStore())?.join() === withZ.join() && near((await readPos()).KeyZ, [0.5, 0.42]));
+    await page.tap('#hktMovePad .hktPadUndo');
+    await sleep(800);
     await tapRemove('KeyZ');
   }
   const restored = await readStore();
   check('removing Z takes it out of the shared layout (original restored)', already || (!restored?.includes('KeyZ') && restored?.join() === (original || []).join()), JSON.stringify(restored));
+  await putStore({ pos: originalPos });
+  const posAfter = await readPos();
+  check('button positions in the shared store are back to the original', JSON.stringify(posAfter) === JSON.stringify(originalPos), JSON.stringify(posAfter));
   await page.tap('#hktMovePad .hktPadEdit');
   await sleep(150);
   await page.tap('#hktMovePad .hktPadClose');

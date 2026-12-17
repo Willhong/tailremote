@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInputHarness } from './input-harness.mjs';
-import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect, cropInset, normalizePadMap, padInputLabel, readPadInputs, createPadDriver, DEFAULT_PAD_MAP, stickVector, scrollVector, createWheelPacer, moveGameKey, createUndoStack } from '../web/hkt-extras.js';
+import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect, cropInset, normalizePadMap, padInputLabel, readPadInputs, createPadDriver, DEFAULT_PAD_MAP, stickVector, scrollVector, createWheelPacer, moveGameKey, createUndoStack, normalizeGamePos, PAD_CROSS } from '../web/hkt-extras.js';
 
 test('joinJamo assembles loose compatibility jamo and keeps other text', () => {
   assert.equal(joinJamo('ㅎㅏㄴㄱㅡㄹ'), '한글');
@@ -463,9 +463,10 @@ function fakeLayoutServer({ storeUrl = 'https://studio.example:7444/hkt/game-lay
         state.keys = body.keys;
       }
       if ('pad' in body) state.pad = body.pad;
-      return json(200, { keys: state.keys, pad: state.pad ?? null, rev: state.puts.length });
+      if ('pos' in body) state.pos = body.pos;
+      return json(200, { keys: state.keys, pad: state.pad ?? null, pos: state.pos ?? null, rev: state.puts.length });
     }
-    return json(200, { keys: state.keys, pad: state.pad ?? null, rev: 0 });
+    return json(200, { keys: state.keys, pad: state.pad ?? null, pos: state.pos ?? null, rev: 0 });
   };
   return { state, fetchImpl };
 }
@@ -767,4 +768,39 @@ test('undo stack also keeps joystick maps, ignoring key order', () => {
   assert.deepEqual(u.pop({ b0: 'MouseLeft' }), {}, 'a pushed map is a copy and equal maps are skipped');
   assert.deepEqual(u.pop({}), { b0: 'KeyZ', b1: 'AltLeft' });
   assert.equal(u.pop({}), null);
+});
+
+test('normalizeGamePos keeps known controls with on-screen fractions, sorted', () => {
+  const pos = normalizeGamePos({ KeyZ: [0.5, 0.25], [PAD_CROSS]: [1.4, -0.2], AltLeft: [0.123456, 0.9], Bogus: [0.1, 0.1], KeyX: [0.1], KeyY: ['a', 1], KeyQ: [NaN, 0.5] });
+  assert.deepEqual(Object.keys(pos), ['AltLeft', 'KeyZ', 'cross']);
+  assert.deepEqual(pos.cross, [1, 0], 'clamped to the screen');
+  assert.deepEqual(pos.AltLeft, [0.1235, 0.9], 'rounded');
+  assert.equal(normalizeGamePos([1, 2]), null);
+  assert.equal(normalizeGamePos(null), null);
+});
+
+test('layout sync: button positions are shared and leave keys and joystick alone', async () => {
+  const server = fakeLayoutServer({ keys: ['AltLeft', 'KeyZ'] });
+  const phone = createLayoutSync({ fetchImpl: server.fetchImpl, storage: memoryStorage(), base: 'https://phone.example/' });
+  const pc = createLayoutSync({ fetchImpl: server.fetchImpl, storage: memoryStorage(), base: 'https://pc.example/' });
+  assert.deepEqual(await phone.pullPos(), { pos: {}, shared: true }, 'nothing placed yet');
+  const saved = await phone.updatePos((pos) => ({ ...pos, KeyZ: [0.5, 0.2] }));
+  assert.deepEqual(saved, { pos: { KeyZ: [0.5, 0.2] }, shared: true });
+  server.state.pos = { ...server.state.pos, cross: [0.1, 0.8] }; // moved elsewhere
+  const both = await pc.updatePos((pos) => ({ ...pos, AltLeft: [0.9, 0.9] }));
+  assert.deepEqual(both.pos, { AltLeft: [0.9, 0.9], KeyZ: [0.5, 0.2], cross: [0.1, 0.8] });
+  assert.deepEqual(server.state.keys, ['AltLeft', 'KeyZ'], 'game buttons untouched');
+  assert.equal(server.state.pad, undefined, 'joystick map untouched');
+  const offline = createLayoutSync({ fetchImpl: fakeLayoutServer({ down: true }).fetchImpl, storage: memoryStorage(), base: 'https://phone.example/' });
+  assert.deepEqual(await offline.updatePos(() => ({ KeyZ: [0.3, 0.3] })), { pos: { KeyZ: [0.3, 0.3] }, shared: false });
+  assert.deepEqual((await offline.pullPos()).pos, { KeyZ: [0.3, 0.3] }, 'kept in this browser');
+});
+
+test('undo stack treats a game layout with positions as one step', () => {
+  const undo = createUndoStack();
+  undo.push({ keys: ['AltLeft'], pos: {} });
+  undo.push({ pos: {}, keys: ['AltLeft'] });
+  assert.equal(undo.size, 1);
+  undo.push({ keys: ['AltLeft'], pos: { AltLeft: [0.5, 0.5] } });
+  assert.deepEqual(undo.pop({ keys: ['AltLeft'], pos: { AltLeft: [0.5, 0.5] } }), { keys: ['AltLeft'], pos: {} });
 });

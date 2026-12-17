@@ -64,15 +64,17 @@ function readLayout() {
     return null;
   }
 }
-// A PUT carries `keys` (game-mode buttons), `pad` (joystick id -> key code)
-// or both; a missing field keeps the stored one.
+// A PUT carries `keys` (game-mode buttons), `pad` (joystick id -> key code),
+// `pos` (control -> [x, y] screen fractions) or any mix; a missing field
+// keeps the stored one.
 const CODE_RE = /^[A-Za-z0-9]{1,24}$/;
 const PAD_ID_RE = /^(b\d{1,2}|a\d[+-])$/;
 function writeLayout(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   const hasKeys = 'keys' in body;
   const hasPad = 'pad' in body;
-  if (!hasKeys && !hasPad) return null;
+  const hasPos = 'pos' in body;
+  if (!hasKeys && !hasPad && !hasPos) return null;
   const keys = hasKeys ? body.keys : undefined;
   if (hasKeys && (!Array.isArray(keys) || keys.length > 32 || !keys.every((k) => typeof k === 'string' && CODE_RE.test(k)))) return null;
   const pad = hasPad ? body.pad : undefined;
@@ -81,10 +83,18 @@ function writeLayout(body) {
     const entries = Object.entries(pad);
     if (entries.length > 40 || !entries.every(([id, code]) => PAD_ID_RE.test(id) && typeof code === 'string' && CODE_RE.test(code))) return null;
   }
+  const pos = hasPos ? body.pos : undefined;
+  if (hasPos) {
+    if (!pos || typeof pos !== 'object' || Array.isArray(pos)) return null;
+    const entries = Object.entries(pos);
+    const fraction = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
+    if (entries.length > 40 || !entries.every(([code, xy]) => CODE_RE.test(code) && Array.isArray(xy) && xy.length === 2 && xy.every(fraction))) return null;
+  }
   const previous = readLayout() || {};
   const layout = {
     keys: hasKeys ? [...new Set(keys)] : previous.keys ?? null,
     pad: hasPad ? Object.fromEntries(Object.entries(pad)) : previous.pad ?? null,
+    pos: hasPos ? Object.fromEntries(Object.entries(pos)) : previous.pos ?? null,
     rev: (previous.rev || 0) + 1,
     updatedAt: new Date().toISOString(),
   };
@@ -207,7 +217,7 @@ const server = http.createServer((req, res) => {
       res.writeHead(allowed ? 204 : 403, cors);
       return res.end();
     }
-    if (req.method === 'GET') return sendJson(res, 200, readLayout() || { keys: null, pad: null, rev: 0 }, cors);
+    if (req.method === 'GET') return sendJson(res, 200, readLayout() || { keys: null, pad: null, pos: null, rev: 0 }, cors);
     if (req.method === 'PUT') {
       // A write: only pages served from this tailnet.
       if (!req.headers.origin || !allowed) return sendJson(res, 403, { error: 'origin' });

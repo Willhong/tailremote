@@ -2836,3 +2836,49 @@ body.hkt-window-mode #stage {
 #hktJoySheet .hktJoyDone {
   white-space: nowrap;
 }
+/* Game mode: controls the user placed anywhere on the screen. --fx/--fy are
+   the center as a fraction of the screen; clamp() keeps the whole control on
+   screen on any device size. */
+#hktMovePad .hktPadFree {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#hktMovePad .hktPlaced {
+  --hw: 32px;
+  --hh: 32px;
+  position: absolute;
+  left: clamp(var(--hw), calc(var(--fx) * 100%), calc(100% - var(--hw)));
+  top: clamp(var(--hh), calc(var(--fy) * 100%), calc(100% - var(--hh)));
+  right: auto;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+}
+#hktMovePad .hktPadCross.hktPlaced {
+  --hw: 91px;
+  --hh: 91px;
+}
+#hktMovePad .hktPadAction.hktPlaced.dragging {
+  transform: translate(-50%, -50%) scale(1.08);
+}
+#hktMovePad .hktPadTools,
+#hktMovePad .hktPadNote {
+  z-index: 3;
+}
+#hktMovePad.editing .hktPadCross {
+  outline: 2px dashed rgba(255, 255, 255, 0.35);
+  outline-offset: 4px;
+  border-radius: 18px;
+}
+#hktMovePad.editing .hktPadCross button {
+  border-style: dashed;
+  cursor: grab;
+}
+#hktMovePad .hktPadCross.dragging {
+  z-index: 2;
+  outline-color: rgba(147, 197, 253, 0.9);
+}
+#hktMovePad .hktPadCross.dragging button {
+  cursor: grabbing;
+  background: rgba(59, 130, 246, 0.35);
+}
