@@ -1740,9 +1740,10 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     if (!cross.classList.contains('hktPlaced')) nodes.push(cross);
     return nodes.filter((n) => n !== except).map((n) => rectOf(n, box)).filter(Boolean);
   }
-  // Stored spots are fractions of the screen, so on another screen shape two
-  // controls can land on each other. Shift them apart for display only (the
-  // saved spot stays), cross first, then buttons in their order.
+  // Keep saved spots exactly where the user put them, even when two placed
+  // buttons sit close or overlap: they were placed that way on purpose. Only a
+  // spot that would cover the tools, the window badge or the group is moved,
+  // for display only (the saved spot stays).
   function settlePlaced() {
     if (pad.hidden || game.dragging) return;
     const box = pad.getBoundingClientRect();
@@ -1755,10 +1756,9 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
       if (!xy || !r) continue;
       const w = r.right - r.left;
       const h = r.bottom - r.top;
-      const p = snapPlacement({ x: xy[0] * box.width, y: xy[1] * box.height, w, h }, taken, box, { snap: 0 });
+      const p = snapPlacement({ x: xy[0] * box.width, y: xy[1] * box.height, w, h }, taken, box, { snap: 0, gap: 0 });
       node.style.setProperty('--fx', String(p.x / box.width));
       node.style.setProperty('--fy', String(p.y / box.height));
-      taken.push({ left: p.x - w / 2, top: p.y - h / 2, right: p.x + w / 2, bottom: p.y + h / 2 });
     }
   }
   window.addEventListener('resize', () => settlePlaced());

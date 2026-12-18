@@ -345,8 +345,11 @@ if (storeUrl) {
     const z3 = await page3.evaluate(() => { const n = document.querySelector('#hktMovePad .hktPadAction[data-code="KeyZ"]'); const r = n.getBoundingClientRect(); return { placed: n.classList.contains('hktPlaced'), f: [(r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight] }; });
     await page3.screenshot({ path: `${out}/hkt-2b-placed-landscape.png` });
     check('a landscape phone shows Z in the same relative spot', z3.placed && near(z3.f, posZ.KeyZ), JSON.stringify(z3));
-    const landHits = hitPairs(await rectsOf(page3));
-    check('on the landscape phone no controls overlap either', landHits.length === 0, JSON.stringify(landHits));
+    // Saved spots are kept as placed (buttons may sit close on a smaller
+    // screen); only the tools must stay clear.
+    const land = await rectsOf(page3);
+    const landHits = hitPairs({ controls: land.tools, tools: land.controls.filter((c) => c.name !== 'hktPadAdd') });
+    check('on the landscape phone no placed control covers the game-mode tools', landHits.length === 0, JSON.stringify(landHits));
     await other2.close();
     // Outside edit mode the moved cross still sends arrows.
     await page.tap('#hktMovePad .hktPadEdit');
@@ -420,6 +423,31 @@ if (storeUrl) {
   check('the real buttons and spots in the shared store are back', JSON.stringify(after.keys) === JSON.stringify(real.keys) && JSON.stringify(after.pos || {}) === JSON.stringify(real.pos || {}), JSON.stringify({ keys: after.keys, pos: after.pos }));
   await page.tap('#hktMovePad .hktPadEdit');
   await sleep(150);
+  await page.tap('#hktMovePad .hktPadClose');
+  await sleep(200);
+  // Reopen with the real layout: every button is shown at its saved spot
+  // (kept on screen), not pushed apart, unless it would cover the tools.
+  await page.tap('#hktMoveButton');
+  await sleep(1500);
+  const drift = await page.evaluate((pos) => {
+    const box = document.getElementById('hktMovePad').getBoundingClientRect();
+    const tools = [...document.querySelectorAll('#hktMovePad .hktPadTools > button')].filter((n) => !n.hidden).map((n) => n.getBoundingClientRect());
+    const out = [];
+    for (const [code, f] of Object.entries(pos || {})) {
+      const n = document.querySelector(code === 'cross' ? '#hktMovePad .hktPadCross' : `#hktMovePad .hktPadAction[data-code="${code}"]`);
+      if (!n || !n.classList.contains('hktPlaced')) { out.push(code + ':not placed'); continue; }
+      const r = n.getBoundingClientRect();
+      const ex = Math.min(Math.max(f[0] * box.width, r.width / 2), box.width - r.width / 2) + box.left;
+      const ey = Math.min(Math.max(f[1] * box.height, r.height / 2), box.height - r.height / 2) + box.top;
+      const e = { l: ex - r.width / 2, r: ex + r.width / 2, t: ey - r.height / 2, b: ey + r.height / 2 };
+      if (tools.some((t) => e.l < t.right && e.r > t.left && e.t < t.bottom && e.b > t.top)) continue;
+      const d = Math.max(Math.abs(r.left + r.width / 2 - ex), Math.abs(r.top + r.height / 2 - ey));
+      if (d > 2) out.push(code + ':' + Math.round(d) + 'px');
+    }
+    return out;
+  }, real.pos || {});
+  await shot('2b-real-layout');
+  check('the real layout shows every button at its saved spot (close buttons are not pushed apart)', drift.length === 0, drift.join(' '));
   await page.tap('#hktMovePad .hktPadClose');
   await sleep(200);
   await frames();
