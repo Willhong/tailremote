@@ -8,6 +8,16 @@
 namespace tv::updater {
 
 inline constexpr const wchar_t* kManifestUrl = L"https://updates.tailremote.com/latest.json";
+// Where this build looks for host updates. Fork builds set
+// TAILREMOTE_UPDATE_MANIFEST_URL so the update button installs their own
+// builds; kManifestUrl stays the official one (driver mirror info).
+#ifdef TV_UPDATE_MANIFEST_URL
+#define TV_UPDATER_WIDEN2(x) L##x
+#define TV_UPDATER_WIDEN(x) TV_UPDATER_WIDEN2(x)
+inline constexpr const wchar_t* kUpdateManifestUrl = TV_UPDATER_WIDEN(TV_UPDATE_MANIFEST_URL);
+#else
+inline constexpr const wchar_t* kUpdateManifestUrl = kManifestUrl;
+#endif
 
 struct UpdateInfo {
     std::string version;

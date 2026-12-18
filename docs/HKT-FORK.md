@@ -1,6 +1,6 @@
 # HKT fork
 
-This fork of [LewisOrton/tailremote](https://github.com/LewisOrton/tailremote) adds controls from the LAN Viewer at vnc.hktlabs.com to the TailRemote web viewer. Only the web viewer changes. The hosts (macOS, Windows, Linux) are the upstream ones.
+This fork of [LewisOrton/tailremote](https://github.com/LewisOrton/tailremote) adds controls from the LAN Viewer at vnc.hktlabs.com to the TailRemote web viewer. The web viewer changes; the hosts (macOS, Windows, Linux) are the upstream ones, except that the Windows host can be built from the fork with its own update manifest (below).
 
 ## What the fork adds
 
@@ -35,7 +35,14 @@ Why game Hangul input exists: the macOS host types text as key code 0 with a Uni
 ESBUILD_PATH=/path/to/esbuild-0.28.2 scripts/hkt/build-web.sh /tmp/trweb
 ```
 
-**Windows host:** copy `/tmp/trweb/Web/*` (including `hkt-build.json`, which monitoring can fetch to see that the fork is still there) over `C:\Program Files\TailRemote\Web\`. The host reads the files on every request, so no restart is needed. A host update reinstalls the official `Web`, so copy the files again after each update.
+**Windows host:** either copy `/tmp/trweb/Web/*` (including `hkt-build.json`, which monitoring can fetch to see that the fork is still there) over `C:\Program Files\TailRemote\Web\` of the official host (no restart needed; a host update reinstalls the official `Web`), or build the host itself from this fork so the update button cannot bring the official viewer back:
+
+```powershell
+powershell -File scripts\hkt\build-windows.ps1 -Version 2.2.0 -WebDir <build-web.sh output>\Web `
+  -UpdateManifestUrl https://<mac>:7444/hkt/updates/latest.json
+```
+
+It loads Visual Studio 2022 C++ tools, runs `windows/build.ps1` with `TAILREMOTE_UPDATE_MANIFEST_URL` (the update check, panel and web, reads that manifest instead of `updates.tailremote.com`; the official one is still used for driver mirror info), puts the fork web files into the build and packages `TailRemote-<v>-windows-x64.zip` and `-setup.exe` with PowerShell 7 (`release.ps1` does not run under Windows PowerShell 5.1). The build is unsigned; an unsigned host does not require signed updates, only the SHA-256 in the manifest. Publish the manifest (same format as `scripts/generate-latest-json.mjs`, keys `windows-x64-setup` and `windows-x64`) and the packages in the side door's `updates/` folder; they are served read-only at `/hkt/updates/<name>`. The manifest's version decides whether the button offers anything: list the installed version and nothing is offered.
 
 **macOS host:** the web files are inside the signed app bundle (`TailRemote.app/Contents/Resources/Web`). Editing them breaks the code signature seal, which can revoke Screen Recording and Accessibility permissions. Do not edit the bundle in place. Install a side door on `:7444` instead:
 
@@ -51,6 +58,7 @@ The script does three things:
 How the proxy works:
 - It serves the two fork files itself and forwards everything else to the host on `127.0.0.1:17581`.
 - It serves `/hkt-config.json` (`{"layoutStore": $HKT_LAYOUT_STORE or "/hkt/game-layout"}`) and the shared game-mode layout `GET/PUT /hkt/game-layout`, stored in `game-layout.json` next to the proxy. The file holds `keys` (game-mode buttons), `pad` (joystick id → key code) and `pos` (button code or `cross` → `[x, y]` screen fractions of its center); a PUT may carry any of them, and a missing field keeps the stored one. Pages from any `*.<tailnet>.ts.net` origin may read it with CORS; a PUT needs such an Origin (others get 403). Pick one Mac as the store and install the others with `HKT_LAYOUT_STORE=https://<that-mac>:7444/hkt/game-layout`. For Windows, build with the same `HKT_LAYOUT_STORE` so `build-web.sh` writes `hkt-config.json` into the Web folder, and copy it with the other files.
+- It serves files from `updates/` next to the proxy at `GET /hkt/updates/<name>` (names `[A-Za-z0-9._-]`, no folders), for fork-built hosts that check this side door for updates.
 - It answers `GET /hkt/windows` and `POST /hkt/windows/focus` with a small helper compiled from `scripts/hkt/windows.swift` (CGWindowList for the list, NSRunningApplication/AX for focus).
 - It answers `GET /hkt/input-source` (current source ID) and `POST /hkt/input-source {"id"}` (select; only from its own `:7444` origin, otherwise 403). A long-lived helper (`inputsource serve`, compiled from `scripts/hkt/inputsource.swift` by the installer) does the switching. Apps pick up a CJK input method change only when they are activated, so after each select the helper focuses a tiny transparent window for about 30 ms and hands focus back to the app in front (the `macism` trick). A switch takes about 80 ms.
 - Version guard: `build-web.sh` writes `hkt-build.json` (`tailremote`: the upstream release tag the fork was merged from, `commit`, `dirty`, `built`). The proxy compares `tailremote` with the installed app's `CFBundleShortVersionString` (`TR_APP`, default `/Applications/TailRemote.app`), checked at most every 30 s. When they differ it stops serving the fork files: `app.js` comes from the host, and `style.css` is the host's file plus a notice ("HKT 포크 기능이 꺼졌습니다 …", fades after 15 s). `GET /hkt/health` returns the state (`fork`, `host`, `builtFor`, `commit`, `reason`, `layoutBackup`) with 200 while the fork is on and 503 when it is off, for uptime monitoring. Rebuild after merging the new upstream release to turn it back on.

@@ -155,7 +155,7 @@ CheckResult checkForUpdates(const std::string& resolvedLang, bool manual,
     res.currentVersion = currentVersion();
 
     std::string body, err;
-    const std::wstring url = manifestUrlOverride.empty() ? std::wstring(kManifestUrl) : manifestUrlOverride;
+    const std::wstring url = manifestUrlOverride.empty() ? std::wstring(kUpdateManifestUrl) : manifestUrlOverride;
     if (!httpGetToString(url, body, err)) {
         res.error = err;
         return res;

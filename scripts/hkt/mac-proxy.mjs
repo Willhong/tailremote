@@ -19,6 +19,10 @@
 // Backup: if this Mac holds the shared layout (game-layout.json), a copy goes
 // to backups/game-layout-YYYY-MM-DD.json once a day when it changed; the 60
 // newest are kept.
+//
+// Fork updates: files in updates/ (latest.json and the fork's Windows/macOS
+// packages) are served read-only at /hkt/updates/<name>, so fork-built hosts
+// can point their update check here instead of the official server.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,6 +47,8 @@ const APP_PLIST = path.join(process.env.TR_APP || '/Applications/TailRemote.app'
 const BUILD_FILE = path.join(webDir, 'hkt-build.json');
 const BACKUP_DIR = path.join(path.dirname(webDir), 'backups');
 const BACKUP_KEEP = 60;
+const UPDATES_DIR = path.join(path.dirname(webDir), 'updates');
+const UPDATE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 // --- Version guard -----------------------------------------------------------
 const VERSION_RE = /^[0-9A-Za-z.+-]{1,32}$/;
@@ -328,6 +334,19 @@ const server = http.createServer((req, res) => {
         }
       })();
       sendJson(res, state.fork === 'active' ? 200 : 503, { ...state, layoutBackup: latest });
+    });
+    return;
+  }
+  if (pathname.startsWith('/hkt/updates/') && (req.method === 'GET' || req.method === 'HEAD')) {
+    const name = decodeURIComponent(pathname.slice('/hkt/updates/'.length));
+    if (!UPDATE_NAME_RE.test(name)) return sendJson(res, 404, { error: 'not found' });
+    const file = path.join(UPDATES_DIR, name);
+    fs.stat(file, (err, st) => {
+      if (err || !st.isFile()) return sendJson(res, 404, { error: 'not found' });
+      const type = name.endsWith('.json') ? 'application/json' : 'application/octet-stream';
+      res.writeHead(200, { 'content-type': type, 'content-length': st.size, 'cache-control': 'no-store' });
+      if (req.method === 'HEAD') return res.end();
+      fs.createReadStream(file).pipe(res);
     });
     return;
   }
