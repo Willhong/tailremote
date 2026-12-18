@@ -709,7 +709,8 @@ export const GAME_KEY_GROUPS = [
 ];
 const GAME_KEY_SET = new Set(GAME_KEY_GROUPS.flatMap(([, codes]) => codes));
 export const DEFAULT_GAME_KEYS = ['AltLeft'];
-export const MAX_GAME_KEYS = 24;
+// Every key in the picker may be added once; there is no other cap.
+export const MAX_GAME_KEYS = GAME_KEY_SET.size;
 const KEY_LABELS = {
   ShiftLeft: 'Shift', ControlLeft: 'Ctrl', AltLeft: 'Alt', MetaLeft: 'Cmd', Space: 'Space', Enter: 'Enter',
   Escape: 'Esc', Tab: 'Tab', Backspace: '⌫', Delete: 'Del', Insert: 'Ins', Home: 'Home', End: 'End',

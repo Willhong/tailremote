@@ -72,7 +72,7 @@ actor HKTRoutes {
         }
     }
 
-    static let maxBodyBytes = 4096
+    static let maxBodyBytes = 16384
     static let backupKeep = 60
 
     static func handles(_ path: String) -> Bool {
@@ -234,7 +234,7 @@ actor HKTRoutes {
 
         var keys: [String] = []
         if hasKeys {
-            guard let list = body["keys"] as? [Any], list.count <= 32 else { return nil }
+            guard let list = body["keys"] as? [Any], list.count <= 128 else { return nil }
             for item in list {
                 guard let code = item as? String, Self.matches(code, Self.codePattern) else { return nil }
                 if !keys.contains(code) { keys.append(code) }
@@ -251,7 +251,7 @@ actor HKTRoutes {
         }
         var pos: [String: Any] = [:]
         if hasPos {
-            guard let map = body["pos"] as? [String: Any], map.count <= 40 else { return nil }
+            guard let map = body["pos"] as? [String: Any], map.count <= 129 else { return nil }
             for (code, xy) in map {
                 guard Self.matches(code, Self.codePattern), let pair = xy as? [Any], pair.count == 2,
                       let x = Self.fraction(pair[0]), let y = Self.fraction(pair[1]) else { return nil }

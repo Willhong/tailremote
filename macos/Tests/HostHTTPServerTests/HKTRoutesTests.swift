@@ -281,7 +281,7 @@ final class HKTRoutesTests: XCTestCase {
             [:] as [String: Any],
             ["keys": "AltLeft"],
             ["keys": ["Alt Left"]],
-            ["keys": Array(repeating: "KeyA", count: 33)],
+            ["keys": Array(repeating: "KeyA", count: 129)],
             ["pad": ["x0": "Space"]],
             ["pad": ["b0": 5]],
             ["pos": ["AltLeft": [0.5]]],

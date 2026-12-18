@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInputHarness } from './input-harness.mjs';
-import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect, cropInset, normalizePadMap, padInputLabel, readPadInputs, createPadDriver, DEFAULT_PAD_MAP, stickVector, scrollVector, createWheelPacer, moveGameKey, createUndoStack, normalizeGamePos, PAD_CROSS, snapPlacement } from '../web/hkt-extras.js';
+import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect, cropInset, normalizePadMap, padInputLabel, readPadInputs, createPadDriver, DEFAULT_PAD_MAP, stickVector, scrollVector, createWheelPacer, moveGameKey, createUndoStack, normalizeGamePos, PAD_CROSS, snapPlacement, GAME_KEY_GROUPS } from '../web/hkt-extras.js';
 
 test('joinJamo assembles loose compatibility jamo and keeps other text', () => {
   assert.equal(joinJamo('ㅎㅏㄴㄱㅡㄹ'), '한글');
@@ -444,6 +444,14 @@ test('normalizeGameKeys drops unknown codes and duplicates and caps the count', 
   assert.equal(normalizeGameKeys('AltLeft'), null);
   const many = Array.from({ length: 30 }, (_, i) => 'Key' + String.fromCharCode(65 + (i % 26)));
   assert.ok(normalizeGameKeys([...many, 'F1', 'F2', 'F3', 'F4', 'F5']).length <= MAX_GAME_KEYS);
+});
+
+test('every key in the picker can be added (no cap below the full key list)', () => {
+  const all = GAME_KEY_GROUPS.flatMap(([, codes]) => codes);
+  assert.equal(MAX_GAME_KEYS, all.length);
+  assert.deepEqual(normalizeGameKeys(all), all);
+  const pos = Object.fromEntries([...all, PAD_CROSS].map((c, i) => [c, [i / 100, 0.5]]));
+  assert.equal(Object.keys(normalizeGamePos(pos)).length, all.length + 1);
 });
 
 function memoryStorage() {

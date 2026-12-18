@@ -193,7 +193,7 @@ function writeLayout(body) {
   const hasPos = 'pos' in body;
   if (!hasKeys && !hasPad && !hasPos) return null;
   const keys = hasKeys ? body.keys : undefined;
-  if (hasKeys && (!Array.isArray(keys) || keys.length > 32 || !keys.every((k) => typeof k === 'string' && CODE_RE.test(k)))) return null;
+  if (hasKeys && (!Array.isArray(keys) || keys.length > 128 || !keys.every((k) => typeof k === 'string' && CODE_RE.test(k)))) return null;
   const pad = hasPad ? body.pad : undefined;
   if (hasPad) {
     if (!pad || typeof pad !== 'object' || Array.isArray(pad)) return null;
@@ -205,7 +205,7 @@ function writeLayout(body) {
     if (!pos || typeof pos !== 'object' || Array.isArray(pos)) return null;
     const entries = Object.entries(pos);
     const fraction = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
-    if (entries.length > 40 || !entries.every(([code, xy]) => CODE_RE.test(code) && Array.isArray(xy) && xy.length === 2 && xy.every(fraction))) return null;
+    if (entries.length > 129 || !entries.every(([code, xy]) => CODE_RE.test(code) && Array.isArray(xy) && xy.length === 2 && xy.every(fraction))) return null;
   }
   const previous = readLayout() || {};
   const layout = {
@@ -274,7 +274,7 @@ function inputSource(args) {
     state.child.stdin.write((args[0] === 'select' ? 'select ' + args[1] : 'get') + '\n');
   });
 }
-function readJson(req, limit = 4096) {
+function readJson(req, limit = 16384) {
   return new Promise((resolve) => {
     let body = '';
     req.on('data', (c) => {
