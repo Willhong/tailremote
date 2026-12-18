@@ -126,6 +126,10 @@ await page.route('**/hkt/input-source', async (route) => {
 const cdp = await context.newCDPSession(page);
 const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Stores answer maps in any key order (the macOS app's JSON does not keep
+// insertion order), so compare maps by content.
+const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x)
+  ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
 const center = (sel) => page.evaluate((s) => {
   const r = document.querySelector(s).getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -397,7 +401,7 @@ if (storeUrl) {
       return readPos();
     };
     const u0 = await undoStep();
-    check('one undo brings back every spot from before the reset', JSON.stringify(u0) === JSON.stringify(beforeReset), JSON.stringify(u0));
+    check('one undo brings back every spot from before the reset', canon(u0) === canon(beforeReset), JSON.stringify(u0));
     const ua = await undoStep();
     check('undo moves Alt back to its magnet spot next to Z', near(ua.AltLeft, [((altSnap.l + altSnap.r) / 2) / vp.width, ((altSnap.t + altSnap.b) / 2) / vp.height], 0.005), JSON.stringify(ua));
     const ub = await undoStep();
@@ -425,7 +429,7 @@ if (storeUrl) {
   check('removing Z takes it out of the shared layout (original restored)', already || (!restored?.includes('KeyZ') && restored?.join() === (original || []).join()), JSON.stringify(restored));
   await putStore(real.keys ? { keys: real.keys, pos: real.pos || {} } : { pos: real.pos || {} });
   const after = await readAll();
-  check('the real buttons and spots in the shared store are back', JSON.stringify(after.keys) === JSON.stringify(real.keys) && JSON.stringify(after.pos || {}) === JSON.stringify(real.pos || {}), JSON.stringify({ keys: after.keys, pos: after.pos }));
+  check('the real buttons and spots in the shared store are back', JSON.stringify(after.keys) === JSON.stringify(real.keys) && canon(after.pos || {}) === canon(real.pos || {}), JSON.stringify({ keys: after.keys, pos: after.pos }));
   await page.tap('#hktMovePad .hktPadEdit');
   await sleep(150);
   await page.tap('#hktMovePad .hktPadClose');
@@ -589,7 +593,7 @@ if (storeUrl) {
   await sleep(150);
   await putStore({ keys: real.keys || [], pos: real.pos || {}, macros: real.macros || {}, profiles: real.profiles || {} });
   const back = await readAll();
-  const same = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null) || (!a && b && !Object.keys(b).length) || (!b && a && !Object.keys(a).length);
+  const same = (a, b) => canon(a || null) === canon(b || null) || (!a && b && !Object.keys(b).length) || (!b && a && !Object.keys(a).length);
   check('made buttons and profiles in the shared store are back as before', same(back.macros, real.macros) && same(back.profiles, real.profiles) && JSON.stringify(back.keys) === JSON.stringify(real.keys), JSON.stringify({ macros: back.macros, profiles: back.profiles }));
   await frames();
   await page.tap('#hktMovePad .hktPadClose');
