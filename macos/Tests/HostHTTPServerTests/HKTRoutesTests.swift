@@ -234,6 +234,23 @@ final class HKTRoutesTests: XCTestCase {
     func testOversizedBodyIs413() throws {
         let big = Data(repeating: 0x61, count: HKTRoutes.maxBodyBytes + 1)
         XCTAssertEqual(try request("/hkt/input-source", method: "POST", origin: localOrigin, raw: big).status, 413)
+        XCTAssertEqual(try request("/hkt/game-layout", method: "PUT", origin: localOrigin, raw: big).status, 413)
+        // Only the layout PUT gets 256 KB; other routes stop at 16 KB.
+        let medium = Data(repeating: 0x61, count: HKTRoutes.maxSmallBodyBytes + 1)
+        XCTAssertEqual(try request("/hkt/input-source", method: "POST", origin: localOrigin, raw: medium).status, 413)
+        XCTAssertEqual(try request("/hkt/windows/focus", method: "POST", origin: localOrigin, raw: medium).status, 413)
+    }
+
+    func testLayoutPutAcceptsLargeBodyUpTo256KB() throws {
+        let text = String(repeating: "가", count: 500)
+        var macros: [String: Any] = [:]
+        for i in 0..<60 { macros["M\(i)"] = ["kind": "text", "label": "문장 \(i)", "text": text, "enter": "after"] }
+        let body = try JSONSerialization.data(withJSONObject: ["macros": macros])
+        XCTAssertGreaterThan(body.count, HKTRoutes.maxSmallBodyBytes)
+        XCTAssertLessThanOrEqual(body.count, HKTRoutes.maxBodyBytes)
+        let res = try request("/hkt/game-layout", method: "PUT", origin: localOrigin, raw: body)
+        XCTAssertEqual(res.status, 200)
+        XCTAssertEqual((res.json["macros"] as? [String: Any])?.count, 60)
     }
 
     // MARK: - Game layout
@@ -242,7 +259,126 @@ final class HKTRoutesTests: XCTestCase {
         let res = try request("/hkt/game-layout")
         XCTAssertEqual(res.status, 200)
         XCTAssertEqual(res.json["rev"] as? Int, 0)
-        XCTAssertTrue(res.json["keys"] is NSNull)
+        for field in ["keys", "pad", "pos", "macros", "profiles"] {
+            XCTAssertTrue(res.json[field] is NSNull, field)
+        }
+    }
+
+    func testLayoutMacrosAndProfiles() throws {
+        let put = try request("/hkt/game-layout", method: "PUT", origin: localOrigin, json: [
+            "keys": ["AltLeft"],
+            "macros": [
+                "M1": ["kind": "combo", "label": "점프공격", "steps": ["AltLeft", "KeyX", "KeyX"], "gap": 120, "hold": 0, "extra": "drop"],
+                "M2": ["kind": "text", "label": "", "text": "안녕하세요 😀", "enter": "both"]
+            ],
+            "profiles": [
+                "P0": ["name": "기본", "keys": ["Ignored"], "pos": ["Ignored": [0, 0]]],
+                "P1": ["name": "보스", "keys": ["Space", "Space", "KeyZ"], "pos": ["Space": [0.5, 0.5]]],
+                "P2": ["name": "빈 배치"],
+                "P3": ["name": "null 필드", "keys": NSNull(), "pos": NSNull()]
+            ]
+        ])
+        XCTAssertEqual(put.status, 200)
+        let macros = try XCTUnwrap(put.json["macros"] as? [String: [String: Any]])
+        XCTAssertEqual(macros["M1"]?["steps"] as? [String], ["AltLeft", "KeyX", "KeyX"], "combo steps may repeat")
+        XCTAssertEqual(macros["M1"]?["gap"] as? Int, 120)
+        XCTAssertNil(macros["M1"]?["extra"], "unknown fields are dropped")
+        XCTAssertEqual(macros["M2"]?["text"] as? String, "안녕하세요 😀")
+        XCTAssertEqual(macros["M2"]?["enter"] as? String, "both")
+        let profiles = try XCTUnwrap(put.json["profiles"] as? [String: [String: Any]])
+        XCTAssertEqual(profiles["P0"]?.keys.sorted(), ["name"], "P0 carries only its name")
+        XCTAssertEqual(profiles["P1"]?["keys"] as? [String], ["Space", "KeyZ"])
+        XCTAssertEqual((profiles["P1"]?["pos"] as? [String: [Double]])?["Space"], [0.5, 0.5])
+        XCTAssertEqual(profiles["P2"]?["keys"] as? [String], [])
+        XCTAssertEqual((profiles["P2"]?["pos"] as? [String: Any])?.count, 0)
+        XCTAssertEqual(profiles["P3"]?["keys"] as? [String], [])
+
+        // A write without macros/profiles keeps them.
+        let next = try request("/hkt/game-layout", method: "PUT", origin: localOrigin, json: ["keys": ["Space"]])
+        XCTAssertEqual(next.status, 200)
+        XCTAssertEqual((next.json["macros"] as? [String: Any])?.count, 2)
+        XCTAssertEqual((next.json["profiles"] as? [String: Any])?.count, 4)
+        let stored = try XCTUnwrap(HKTRoutes.object(try Data(contentsOf: base.appendingPathComponent("game-layout.json"))))
+        XCTAssertEqual(Set(stored.keys), ["keys", "pad", "pos", "macros", "profiles", "rev", "updatedAt"])
+        XCTAssertTrue(stored["pad"] is NSNull)
+    }
+
+    func testLayoutLimitsOfKeysAndPos() throws {
+        let codes = (0..<200).map { "K\($0)" }
+        var pos: [String: Any] = [:]
+        for code in codes + ["Cross"] { pos[code] = [0.5, 0.5] }
+        let ok = try request("/hkt/game-layout", method: "PUT", origin: localOrigin, json: ["keys": codes, "pos": pos])
+        XCTAssertEqual(ok.status, 200)
+        XCTAssertEqual((ok.json["keys"] as? [String])?.count, 200)
+        XCTAssertEqual(try request("/hkt/game-layout", method: "PUT", origin: localOrigin,
+                                   json: ["keys": codes + ["K200"]]).status, 400)
+        pos["Extra"] = [0.1, 0.1]
+        XCTAssertEqual(try request("/hkt/game-layout", method: "PUT", origin: localOrigin, json: ["pos": pos]).status, 400)
+    }
+
+    func testLayoutRejectsBadMacrosAndProfiles() throws {
+        let combo: [String: Any] = ["kind": "combo", "label": "a", "steps": ["KeyA"], "gap": 0, "hold": 0]
+        let text: [String: Any] = ["kind": "text", "label": "a", "text": "hi", "enter": "none"]
+        func with(_ base: [String: Any], _ key: String, _ value: Any?) -> [String: Any] {
+            var copy = base
+            copy[key] = value
+            return copy
+        }
+        var tooManyMacros: [String: Any] = [:]
+        for i in 0...60 { tooManyMacros["M\(i)"] = combo }
+        var tooManyProfiles: [String: Any] = [:]
+        for i in 0...20 { tooManyProfiles["P\(i)"] = ["name": "p"] }
+        let bad: [[String: Any]] = [
+            ["macros": NSNull()],
+            ["macros": [combo]],
+            ["macros": tooManyMacros],
+            ["macros": ["X1": combo]],
+            ["macros": ["M1000": combo]],
+            ["macros": ["M1": with(combo, "kind", "mouse")]],
+            ["macros": ["M1": with(combo, "label", nil)]],
+            ["macros": ["M1": with(combo, "label", String(repeating: "가", count: 25))]],
+            ["macros": ["M1": with(combo, "steps", [])]],
+            ["macros": ["M1": with(combo, "steps", Array(repeating: "KeyA", count: 17))]],
+            ["macros": ["M1": with(combo, "steps", ["Key A"])]],
+            ["macros": ["M1": with(combo, "gap", 5001)]],
+            ["macros": ["M1": with(combo, "gap", 1.5)]],
+            ["macros": ["M1": with(combo, "gap", -1)]],
+            ["macros": ["M1": with(combo, "hold", 2001)]],
+            ["macros": ["M1": with(combo, "hold", true)]],
+            ["macros": ["M1": with(combo, "hold", nil)]],
+            ["macros": ["M1": with(text, "text", "")]],
+            ["macros": ["M1": with(text, "text", String(repeating: "😀", count: 501))]],
+            ["macros": ["M1": with(text, "enter", "before")]],
+            ["macros": ["M1": with(text, "enter", nil)]],
+            ["macros": ["M1": combo, "M2": with(text, "text", 5)]],
+            ["profiles": ["P1": ["keys": ["KeyA"]]]],
+            ["profiles": ["P1": ["name": ""]]],
+            ["profiles": ["P1": ["name": String(repeating: "a", count: 25)]]],
+            ["profiles": ["Q1": ["name": "x"]]],
+            ["profiles": ["P1": ["name": "x", "keys": ["Bad Key"]]]],
+            ["profiles": ["P1": ["name": "x", "pos": ["KeyA": [2, 0]]]]],
+            ["profiles": ["P1": ["name": "x", "keys": "KeyA"]]],
+            ["profiles": ["P1": "x"]],
+            ["profiles": tooManyProfiles],
+            ["keys": ["KeyA"], "macros": ["M1": with(combo, "gap", 9999)]]
+        ]
+        for body in bad {
+            XCTAssertEqual(try request("/hkt/game-layout", method: "PUT", origin: localOrigin, json: body).status, 400, "\(body)")
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: base.appendingPathComponent("game-layout.json").path),
+                       "one bad value rejects the whole write")
+
+        // Boundaries that pass: 500 code points of emoji, 24-character labels, 16 steps, max gap/hold, 20 profiles.
+        var twentyProfiles: [String: Any] = [:]
+        for i in 0..<20 { twentyProfiles["P\(i)"] = ["name": String(repeating: "가", count: 24)] }
+        let edge = try request("/hkt/game-layout", method: "PUT", origin: localOrigin, json: [
+            "macros": [
+                "M999": with(with(with(combo, "steps", Array(repeating: "KeyA", count: 16)), "gap", 5000), "hold", 2000),
+                "M0": with(with(text, "text", String(repeating: "😀", count: 500)), "label", String(repeating: "가", count: 24))
+            ],
+            "profiles": twentyProfiles
+        ])
+        XCTAssertEqual(edge.status, 200)
     }
 
     func testLayoutPutMergesAndCountsRevisions() throws {
@@ -281,7 +417,7 @@ final class HKTRoutesTests: XCTestCase {
             [:] as [String: Any],
             ["keys": "AltLeft"],
             ["keys": ["Alt Left"]],
-            ["keys": Array(repeating: "KeyA", count: 129)],
+            ["keys": Array(repeating: "KeyA", count: 201)],
             ["pad": ["x0": "Space"]],
             ["pad": ["b0": 5]],
             ["pos": ["AltLeft": [0.5]]],

@@ -72,7 +72,10 @@ actor HKTRoutes {
         }
     }
 
-    static let maxBodyBytes = 16384
+    /// Read limit for every HKT request: the game-layout PUT may carry 256 KB
+    /// (macros and profiles); other routes stop at 16 KB, as in the proxy.
+    static let maxBodyBytes = 262144
+    static let maxSmallBodyBytes = 16384
     static let backupKeep = 60
 
     static func handles(_ path: String) -> Bool {
@@ -105,6 +108,9 @@ actor HKTRoutes {
 
     func handle(_ req: HKTRequest) async -> HostResponse {
         let method = req.method
+        if req.path != "/hkt/game-layout", req.body.count > Self.maxSmallBodyBytes {
+            return .error("Request body too large.", status: 413)
+        }
         switch req.path {
         case "/hkt-config.json" where method == "GET" || method == "HEAD":
             return json(["layoutStore": config.layoutStore])
@@ -198,7 +204,8 @@ actor HKTRoutes {
         case "OPTIONS":
             return HostResponse(status: allowed ? 204 : 403, headers: cors)
         case "GET":
-            let layout = readLayout() ?? ["keys": NSNull(), "pad": NSNull(), "pos": NSNull(), "rev": 0]
+            let layout = readLayout()
+                ?? ["keys": NSNull(), "pad": NSNull(), "pos": NSNull(), "macros": NSNull(), "profiles": NSNull(), "rev": 0]
             return json(layout, extraHeaders: cors)
         case "PUT":
             // A write: only pages served from this tailnet.
@@ -222,52 +229,143 @@ actor HKTRoutes {
     private static let inputSourceIDPattern = "^[A-Za-z0-9._-]{3,128}$"
     static let updateNamePattern = "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
 
+    private static let macroIDPattern = "^M[0-9]{1,3}$"
+    private static let profileIDPattern = "^P[0-9]{1,3}$"
+    static let maxLayoutKeys = 200
+    static let maxMacros = 60
+    static let maxProfiles = 20
+    static let layoutFields = ["keys", "pad", "pos", "macros", "profiles"]
+
+    /// Length in code points, as JavaScript's [...text].length.
+    private static func chars(_ text: String) -> Int { text.unicodeScalars.count }
+
+    private static func label(_ value: Any?, min: Int = 0) -> String? {
+        guard let text = value as? String, chars(text) >= min, chars(text) <= 24 else { return nil }
+        return text
+    }
+
+    private static func boundedInt(_ value: Any?, max: Int) -> Int? {
+        guard let n = integer(value), n >= 0, n <= max else { return nil }
+        return n
+    }
+
+    /// Distinct key codes in order, at most 200.
+    static func cleanKeys(_ value: Any?) -> [String]? {
+        guard let list = value as? [Any], list.count <= maxLayoutKeys else { return nil }
+        var keys: [String] = []
+        for item in list {
+            guard let code = item as? String, matches(code, codePattern) else { return nil }
+            if !keys.contains(code) { keys.append(code) }
+        }
+        return keys
+    }
+
+    /// Control -> [x, y] screen fractions, at most 201 (every key plus the arrow cross).
+    static func cleanPos(_ value: Any?) -> [String: Any]? {
+        guard let map = value as? [String: Any], map.count <= maxLayoutKeys + 1 else { return nil }
+        var pos: [String: Any] = [:]
+        for (code, xy) in map {
+            guard matches(code, codePattern), let pair = xy as? [Any], pair.count == 2,
+                  let x = fraction(pair[0]), let y = fraction(pair[1]) else { return nil }
+            pos[code] = [x, y]
+        }
+        return pos
+    }
+
+    static func cleanPad(_ value: Any?) -> [String: Any]? {
+        guard let map = value as? [String: Any], map.count <= 40 else { return nil }
+        var pad: [String: Any] = [:]
+        for (id, code) in map {
+            guard matches(id, padIDPattern), let code = code as? String, matches(code, codePattern) else { return nil }
+            pad[id] = code
+        }
+        return pad
+    }
+
+    /// A user-made button: a key combo or a saved sentence. Unknown fields are dropped.
+    static func cleanMacro(_ value: Any?) -> [String: Any]? {
+        guard let m = value as? [String: Any], let label = label(m["label"]) else { return nil }
+        switch m["kind"] as? String {
+        case "combo":
+            guard let steps = m["steps"] as? [Any], (1...16).contains(steps.count) else { return nil }
+            var codes: [String] = []
+            for step in steps {
+                guard let code = step as? String, matches(code, codePattern) else { return nil }
+                codes.append(code)
+            }
+            guard let gap = boundedInt(m["gap"], max: 5000), let hold = boundedInt(m["hold"], max: 2000) else { return nil }
+            return ["kind": "combo", "label": label, "steps": codes, "gap": gap, "hold": hold]
+        case "text":
+            guard let text = m["text"] as? String, (1...500).contains(chars(text)),
+                  let enter = m["enter"] as? String, ["none", "after", "both"].contains(enter) else { return nil }
+            return ["kind": "text", "label": label, "text": text, "enter": enter]
+        default:
+            return nil
+        }
+    }
+
+    static func cleanMacros(_ value: Any?) -> [String: Any]? {
+        guard let map = value as? [String: Any], map.count <= maxMacros else { return nil }
+        var out: [String: Any] = [:]
+        for (id, macro) in map {
+            guard matches(id, macroIDPattern), let clean = cleanMacro(macro) else { return nil }
+            out[id] = clean
+        }
+        return out
+    }
+
+    /// More button layouts. P0 is the top-level keys/pos and only carries its
+    /// name; the others carry keys and pos (missing: empty).
+    static func cleanProfiles(_ value: Any?) -> [String: Any]? {
+        guard let map = value as? [String: Any], map.count <= maxProfiles else { return nil }
+        var out: [String: Any] = [:]
+        for (id, profile) in map {
+            guard matches(id, profileIDPattern), let p = profile as? [String: Any],
+                  let name = label(p["name"], min: 1) else { return nil }
+            var item: [String: Any] = ["name": name]
+            if id != "P0" {
+                let rawKeys = p["keys"].flatMap { $0 is NSNull ? nil : $0 } ?? [Any]()
+                let rawPos = p["pos"].flatMap { $0 is NSNull ? nil : $0 } ?? [String: Any]()
+                guard let keys = cleanKeys(rawKeys), let pos = cleanPos(rawPos) else { return nil }
+                item["keys"] = keys
+                item["pos"] = pos
+            }
+            out[id] = item
+        }
+        return out
+    }
+
     /// A PUT carries `keys` (game-mode buttons), `pad` (joystick id -> key code),
-    /// `pos` (control -> [x, y] screen fractions) or any mix; a missing field
-    /// keeps the stored one.
+    /// `pos` (control -> [x, y] screen fractions), `macros` (user-made buttons),
+    /// `profiles` (more button layouts) or any mix; a missing field keeps the
+    /// stored one. Any invalid value rejects the whole write. Follows
+    /// writeLayout in scripts/hkt/mac-proxy.mjs.
     func writeLayout(_ body: [String: Any]?) -> [String: Any]? {
         guard let body else { return nil }
-        let hasKeys = body.keys.contains("keys")
-        let hasPad = body.keys.contains("pad")
-        let hasPos = body.keys.contains("pos")
-        guard hasKeys || hasPad || hasPos else { return nil }
-
-        var keys: [String] = []
-        if hasKeys {
-            guard let list = body["keys"] as? [Any], list.count <= 128 else { return nil }
-            for item in list {
-                guard let code = item as? String, Self.matches(code, Self.codePattern) else { return nil }
-                if !keys.contains(code) { keys.append(code) }
+        let present = Self.layoutFields.filter { body.keys.contains($0) }
+        guard !present.isEmpty else { return nil }
+        var next: [String: Any] = [:]
+        for field in present {
+            let clean: Any?
+            switch field {
+            case "keys": clean = Self.cleanKeys(body[field])
+            case "pad": clean = Self.cleanPad(body[field])
+            case "pos": clean = Self.cleanPos(body[field])
+            case "macros": clean = Self.cleanMacros(body[field])
+            default: clean = Self.cleanProfiles(body[field])
             }
-        }
-        var pad: [String: Any] = [:]
-        if hasPad {
-            guard let map = body["pad"] as? [String: Any], map.count <= 40 else { return nil }
-            for (id, code) in map {
-                guard Self.matches(id, Self.padIDPattern), let code = code as? String,
-                      Self.matches(code, Self.codePattern) else { return nil }
-                pad[id] = code
-            }
-        }
-        var pos: [String: Any] = [:]
-        if hasPos {
-            guard let map = body["pos"] as? [String: Any], map.count <= 129 else { return nil }
-            for (code, xy) in map {
-                guard Self.matches(code, Self.codePattern), let pair = xy as? [Any], pair.count == 2,
-                      let x = Self.fraction(pair[0]), let y = Self.fraction(pair[1]) else { return nil }
-                pos[code] = [x, y]
-            }
+            guard let clean else { return nil }
+            next[field] = clean
         }
 
         let previous = readLayout() ?? [:]
         let previousRev = Self.integer(previous["rev"]) ?? 0
-        let layout: [String: Any] = [
-            "keys": hasKeys ? keys : (previous["keys"] ?? NSNull()),
-            "pad": hasPad ? pad : (previous["pad"] ?? NSNull()),
-            "pos": hasPos ? pos : (previous["pos"] ?? NSNull()),
-            "rev": previousRev + 1,
-            "updatedAt": Self.isoTimestamp(Date())
-        ]
+        var layout: [String: Any] = [:]
+        for field in Self.layoutFields {
+            layout[field] = next[field] ?? previous[field] ?? NSNull()
+        }
+        layout["rev"] = previousRev + 1
+        layout["updatedAt"] = Self.isoTimestamp(Date())
         do {
             try FileManager.default.createDirectory(at: config.baseDirectory, withIntermediateDirectories: true)
             let data = try JSONSerialization.data(withJSONObject: layout)
