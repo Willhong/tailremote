@@ -24,11 +24,11 @@ const STRINGS = {
     gameAutoSub: '메이플스토리가 앞에 있을 때만 한글을 자판 키(한→G·K·S)로 누릅니다',
     gameAutoPasteSub: '메이플스토리가 앞에 있을 때만 한글을 붙여넣기로 보냅니다. 연달아 보내면 약 2.4초 간격이 생깁니다',
     gameKeysSub: 'Mac의 한국어 입력기를 잠깐 켜고 한글을 자판 키로 누릅니다. 붙여넣기를 막는 칸(보안 문자 등)에도 들어갑니다',
-    gameKeysMissing: '이 링크에서는 입력기를 바꿀 수 없어 일반 입력으로 보냅니다. Mac은 :7444 링크를 쓰세요',
+    gameKeysMissing: '이 링크에서는 입력기를 바꿀 수 없어 일반 입력으로 보냅니다. 상대 기기에 포크판 TailRemote가 있어야 합니다',
     gameOnSub: '모든 앱에서 한글을 붙여넣기로 보냅니다. 연달아 보내면 약 2.4초 간격이 생깁니다',
     gameOffSub: '한글을 일반 키 입력으로 보냅니다. 메이플스토리에서는 a로 찍힙니다',
     frontNow: '지금 앞 화면',
-    frontUnknown: '이 링크에서는 앞 화면을 알 수 없어 자동이 꺼짐과 같습니다. Mac은 :7444 링크를 쓰세요',
+    frontUnknown: '이 링크에서는 앞 화면을 알 수 없어 자동이 꺼짐과 같습니다. 상대 기기에 포크판 TailRemote가 있어야 합니다',
     move: '게임 모드',
     moveClose: '게임 모드 닫기',
     windowMode: '창 보기',
@@ -162,11 +162,11 @@ const STRINGS = {
     gameAutoSub: 'While MapleStory is in front, press Hangul as 2-set keys (한 → G·K·S)',
     gameAutoPasteSub: 'Paste Hangul only while MapleStory is in front. Back-to-back pastes wait about 2.4 s',
     gameKeysSub: 'Briefly switch the Mac to the Korean input source and press Hangul as keys. Works in fields that block paste',
-    gameKeysMissing: 'This link cannot switch the input source, so text is sent as is. On a Mac use the :7444 link',
+    gameKeysMissing: 'This link cannot switch the input source, so text is sent as is. The other device needs the HKT fork of TailRemote',
     gameOnSub: 'Paste Hangul in every app. Back-to-back pastes wait about 2.4 s',
     gameOffSub: 'Type Hangul as key events. MapleStory shows them as "a"',
     frontNow: 'Front app now',
-    frontUnknown: 'This link cannot see the front app, so Auto acts as Off. On a Mac use the :7444 link',
+    frontUnknown: 'This link cannot see the front app, so Auto acts as Off. The other device needs the HKT fork of TailRemote',
     move: 'Game mode',
     moveClose: 'Close game mode',
     windowMode: 'Window',
@@ -1547,8 +1547,8 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     },
   });
   input.onReleaseAll(() => held.releaseAll());
-  // Front app watcher: the macOS side door (:7444) answers /hkt/front with
-  // the frontmost app. Other links return 404, which turns Auto off.
+  // Front app watcher: fork hosts (macOS app, Windows host) answer /hkt/front
+  // with the frontmost app. Official hosts return 404, which turns Auto off.
   const front = { app: '', supported: null, timer: null };
   async function refreshFront() {
     if (front.supported === false) return;
