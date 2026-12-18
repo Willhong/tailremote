@@ -1721,6 +1721,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     resetPad.disabled = Object.keys(game.pos).length === 0;
     if (!picker.hidden) renderPicker();
     settlePlaced();
+    scheduleReveal();
   }
   // The group wraps upward from the bottom-left (first buttons in the bottom
   // row). When it is taller than its box it scrolls; start at the bottom so
@@ -1764,6 +1765,33 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     }
   }
   window.addEventListener('resize', () => settlePlaced());
+  // The game-mode buttons cover part of the screen. While the remote cursor
+  // (the drawn touch cursor) is over a button, that button fades out so what
+  // is under it shows. It still works when pressed (so a key does not turn
+  // into a click), and nothing fades while editing.
+  const touchCursorEl = document.getElementById('touchCursor');
+  let revealFrame = 0;
+  function revealUnderCursor() {
+    revealFrame = 0;
+    const nodes = [...actions.children, ...free.children, ...cross.children];
+    let p = null;
+    if (!pad.hidden && !game.editing && !game.dragging && touchCursorEl && !touchCursorEl.hidden) {
+      const r = touchCursorEl.getBoundingClientRect();
+      if (r.width || r.height) p = { x: r.left, y: r.top };
+    }
+    for (const n of nodes) {
+      let under = false;
+      if (p) {
+        const r = n.getBoundingClientRect();
+        under = p.x >= r.left - 4 && p.x <= r.right + 4 && p.y >= r.top - 4 && p.y <= r.bottom + 4;
+      }
+      n.classList.toggle('hktCursorUnder', under);
+    }
+  }
+  const scheduleReveal = () => {
+    if (!revealFrame) revealFrame = requestAnimationFrame(revealUnderCursor);
+  };
+  if (touchCursorEl) new MutationObserver(scheduleReveal).observe(touchCursorEl, { attributes: true, attributeFilter: ['style', 'hidden'] });
   new MutationObserver(() => settlePlaced()).observe(windowBadge, { attributes: true, attributeFilter: ['hidden'], childList: true });
   // Edit mode: drag a button (or the arrow cross) anywhere on the screen; it
   // stays fully on screen. Its spot is saved to the shared store on release,
@@ -2238,6 +2266,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     }
     pad.hidden = !open;
     document.body.classList.toggle('hkt-move-open', open);
+    scheduleReveal();
     moveButton.setAttribute('aria-pressed', String(open));
     if (open) {
       showFirstButtons();

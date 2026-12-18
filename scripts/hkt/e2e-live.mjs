@@ -453,6 +453,27 @@ if (storeUrl) {
   }, real.pos || {});
   await shot('2b-real-layout');
   check('the real layout shows every button at its saved spot (close buttons are not pushed apart)', drift.length === 0, drift.join(' '));
+  // A button under the remote cursor fades out; when the cursor leaves it
+  // shows again. The drawn cursor is moved by hand, so nothing is sent.
+  const fade = await page.evaluate(async () => {
+    const cur = document.getElementById('touchCursor');
+    const btn = document.querySelector('#hktMovePad .hktPadAction') || document.querySelector('#hktMovePad .hktPadCross .hktPadKey');
+    if (!cur || !btn) return { error: 'no cursor or button' };
+    const was = { hidden: cur.hidden, transform: cur.style.transform };
+    const op = (cur.offsetParent || document.body).getBoundingClientRect();
+    const r = btn.getBoundingClientRect();
+    const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+    const moveTo = async (x, y) => { cur.hidden = false; cur.style.transform = `translate3d(${x - op.left}px,${y - op.top}px,0) scale(1)`; await wait(320); };
+    await moveTo(r.left + r.width / 2, r.top + r.height / 2);
+    const over = { cls: btn.classList.contains('hktCursorUnder'), opacity: Number(getComputedStyle(btn).opacity), others: document.querySelectorAll('#hktMovePad .hktCursorUnder').length };
+    await moveTo(-40, -40);
+    const away = { cls: btn.classList.contains('hktCursorUnder'), opacity: Number(getComputedStyle(btn).opacity) };
+    cur.hidden = was.hidden;
+    cur.style.transform = was.transform;
+    return { code: btn.dataset.code || btn.dataset.dir, over, away };
+  });
+  check('a game button under the remote cursor fades out, and shows again when the cursor leaves', fade.over?.cls && fade.over.opacity < 0.3 && fade.over.others >= 1 && !fade.away?.cls && fade.away.opacity > 0.9, JSON.stringify(fade));
+  check('fading sends nothing to the remote', keyFrames(await frames()).length === 0);
   await page.tap('#hktMovePad .hktPadClose');
   await sleep(200);
   await frames();
