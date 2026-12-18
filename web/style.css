@@ -2903,3 +2903,27 @@ body:has(#hktWindowBadge:not([hidden])) #hktMovePad .hktPadTools {
 body:has(#hktWindowBadge:not([hidden])) #hktMovePad .hktPadNote {
   top: calc(max(12px, env(safe-area-inset-top)) + 160px);
 }
+
+/* "+" (add a button) sits in the game-mode tool row while editing. */
+#hktMovePad .hktPadTools .hktPadAdd {
+  width: 46px;
+  height: 46px;
+  border-radius: 999px;
+  font-size: 26px;
+  line-height: 1;
+}
+#hktMovePad .hktPadTools .hktPadAdd[hidden] {
+  display: none;
+}
+/* Narrow portrait phones: undo shows only its icon so the tool row
+   (undo, reset, +, done, ×) fits. */
+@media (max-width: 440px) {
+  #hktMovePad .hktPadUndo {
+    width: 46px;
+    padding: 0;
+    justify-content: center;
+  }
+  #hktMovePad .hktPadUndo span:last-child {
+    display: none;
+  }
+}

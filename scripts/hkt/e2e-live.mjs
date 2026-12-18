@@ -210,7 +210,12 @@ if (storeUrl) {
   await page.touchscreen.tap(up.x, up.y);
   await sleep(150);
   check('editing: arrows send nothing', keyFrames(await frames()).length === 0);
-  check('editing: + button shown', await page.isVisible('#hktMovePad .hktPadAdd'));
+  check('editing: + button shown in the tool row', await page.isVisible('#hktMovePad .hktPadTools .hktPadAdd'));
+  const toolFit = await page.evaluate(() => {
+    const tools = [...document.querySelectorAll('#hktMovePad .hktPadTools > button')].filter((n) => !n.hidden).map((n) => n.getBoundingClientRect());
+    return { inGroup: Boolean(document.querySelector('#hktMovePad .hktPadActions .hktPadAdd')), fit: tools.every((r) => r.left >= 0 && r.right <= innerWidth + 0.5), n: tools.length };
+  });
+  check('the bottom-left group holds no + (corner is free once buttons are out); every tool fits on screen', !toolFit.inGroup && toolFit.fit, JSON.stringify(toolFit));
   await page.tap('#hktMovePad .hktPadAdd');
   await sleep(200);
   check('picker opens', await page.isVisible('#hktKeyPicker'));
@@ -282,7 +287,7 @@ if (storeUrl) {
     check('a button dropped at the screen edge stays fully on screen', altRect.l >= 0 && altRect.t >= 0 && altRect.r <= vp.width + 0.5 && altRect.b <= vp.height + 0.5, JSON.stringify(altRect));
     const rectsOf = (pg) => pg.evaluate(() => {
       const box = (n) => { const r = n.getBoundingClientRect(); return { name: n.dataset.code || n.className, l: r.left, t: r.top, r: r.right, b: r.bottom }; };
-      const nodes = [...document.querySelectorAll('#hktMovePad .hktPadAction, #hktMovePad .hktPadAdd, #hktMovePad .hktPadCross')];
+      const nodes = [...document.querySelectorAll('#hktMovePad .hktPadAction, #hktMovePad .hktPadCross')];
       const tools = [...document.querySelectorAll('#hktMovePad .hktPadTools > button')].filter((n) => !n.hidden);
       return { controls: nodes.map(box), tools: tools.map(box) };
     });

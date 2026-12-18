@@ -44,7 +44,7 @@ const STRINGS = {
     gameDone: '완료',
     gameUndo: '되돌리기',
     gameReset: '자리 초기화',
-    gameEditHint: '버튼과 방향키를 끌어 옮기면 옆 버튼에 자석처럼 붙고 겹치지 않습니다. −를 눌러 뺍니다',
+    gameEditHint: '+로 버튼을 추가하고, 끌어 옮기면 옆 버튼에 자석처럼 붙습니다. −를 눌러 뺍니다',
     gameMove: '끌어서 화면 어디로든 이동',
     gameAdd: '버튼 추가',
     gameRemove: '빼기',
@@ -131,7 +131,7 @@ const STRINGS = {
     gameDone: 'Done',
     gameUndo: 'Undo',
     gameReset: 'Reset spots',
-    gameEditHint: 'Drag buttons and arrows anywhere; they snap to neighbors and never overlap. Tap − to remove',
+    gameEditHint: 'Tap + to add a button; drag buttons and arrows anywhere, they snap to neighbors. Tap − to remove',
     gameMove: 'drag anywhere on screen',
     gameAdd: 'Add button',
     gameRemove: 'Remove',
@@ -1658,7 +1658,12 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   undoPad.hidden = true;
   const resetPad = el('button', { type: 'button', class: 'hktPadReset', text: tr('gameReset') });
   resetPad.hidden = true;
-  const padTools = el('div', { class: 'hktPadTools' }, [undoPad, resetPad, editPad, closePad]);
+  // "+" lives in the tool row (edit mode only), so the bottom-left corner is
+  // free for placed buttons once every button has been dragged out.
+  const addPad = el('button', { type: 'button', class: 'hktPadAdd', 'aria-label': tr('gameAdd'), title: tr('gameAdd'), text: '+' });
+  addPad.hidden = true;
+  addPad.addEventListener('click', () => setPicker(true));
+  const padTools = el('div', { class: 'hktPadTools' }, [undoPad, resetPad, addPad, editPad, closePad]);
   const padNote = el('div', { class: 'hktPadNote', role: 'status' });
   // Buttons the user placed somewhere sit in `free`; the rest stay in the
   // bottom-left group. The tools come last so a placed button never covers them.
@@ -1701,11 +1706,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
       placeAt(b, game.pos[code]);
       (game.pos[code] ? placed : grouped).push(b);
     }
-    if (game.editing && game.keys.length < MAX_GAME_KEYS) {
-      const add = el('button', { type: 'button', class: 'hktPadKey hktPadAdd', 'aria-label': tr('gameAdd'), text: '+' });
-      add.addEventListener('click', () => setPicker(true));
-      grouped.push(add);
-    }
+    addPad.hidden = !(game.editing && game.keys.length < MAX_GAME_KEYS);
     actions.replaceChildren(...grouped);
     free.replaceChildren(...placed);
     showFirstButtons();
