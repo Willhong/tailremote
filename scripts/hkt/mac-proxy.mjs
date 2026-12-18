@@ -182,39 +182,97 @@ function readLayout() {
   }
 }
 // A PUT carries `keys` (game-mode buttons), `pad` (joystick id -> key code),
-// `pos` (control -> [x, y] screen fractions) or any mix; a missing field
-// keeps the stored one.
+// `pos` (control -> [x, y] screen fractions), `macros` (user-made buttons:
+// key combos and saved sentences), `profiles` (more button layouts) or any
+// mix; a missing field keeps the stored one. Top-level keys/pos are the first
+// profile (P0); `profiles.P0` only carries its name.
 const CODE_RE = /^[A-Za-z0-9]{1,24}$/;
 const PAD_ID_RE = /^(b\d{1,2}|a\d[+-])$/;
+const MACRO_ID_RE = /^M\d{1,3}$/;
+const PROFILE_ID_RE = /^P\d{1,3}$/;
+const MAX_KEYS = 200;
+const MAX_MACROS = 60;
+const MAX_PROFILES = 20;
+const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const chars = (v) => [...v].length;
+const isLabel = (v, min = 0) => typeof v === 'string' && chars(v) >= min && chars(v) <= 24;
+const isInt = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
+function cleanKeys(keys) {
+  if (!Array.isArray(keys) || keys.length > MAX_KEYS || !keys.every((k) => typeof k === 'string' && CODE_RE.test(k))) return null;
+  return [...new Set(keys)];
+}
+function cleanPos(pos) {
+  if (!isObject(pos)) return null;
+  const entries = Object.entries(pos);
+  const fraction = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
+  if (entries.length > MAX_KEYS + 1 || !entries.every(([code, xy]) => CODE_RE.test(code) && Array.isArray(xy) && xy.length === 2 && xy.every(fraction))) return null;
+  return Object.fromEntries(entries);
+}
+function cleanMacro(m) {
+  if (!isObject(m) || !isLabel(m.label)) return null;
+  if (m.kind === 'combo') {
+    const steps = m.steps;
+    if (!Array.isArray(steps) || steps.length < 1 || steps.length > 16 || !steps.every((k) => typeof k === 'string' && CODE_RE.test(k))) return null;
+    if (!isInt(m.gap, 5000) || !isInt(m.hold, 2000)) return null;
+    return { kind: 'combo', label: m.label, steps: [...steps], gap: m.gap, hold: m.hold };
+  }
+  if (m.kind === 'text') {
+    if (typeof m.text !== 'string' || chars(m.text) < 1 || chars(m.text) > 500) return null;
+    if (!['none', 'after', 'both'].includes(m.enter)) return null;
+    return { kind: 'text', label: m.label, text: m.text, enter: m.enter };
+  }
+  return null;
+}
+function cleanMacros(macros) {
+  if (!isObject(macros)) return null;
+  const entries = Object.entries(macros);
+  if (entries.length > MAX_MACROS) return null;
+  const out = {};
+  for (const [id, m] of entries) {
+    const clean = MACRO_ID_RE.test(id) && cleanMacro(m);
+    if (!clean) return null;
+    out[id] = clean;
+  }
+  return out;
+}
+function cleanProfiles(profiles) {
+  if (!isObject(profiles)) return null;
+  const entries = Object.entries(profiles);
+  if (entries.length > MAX_PROFILES) return null;
+  const out = {};
+  for (const [id, p] of entries) {
+    if (!PROFILE_ID_RE.test(id) || !isObject(p) || !isLabel(p.name, 1)) return null;
+    const item = { name: p.name };
+    if (id !== 'P0') {
+      item.keys = cleanKeys(p.keys ?? []);
+      item.pos = cleanPos(p.pos ?? {});
+      if (!item.keys || !item.pos) return null;
+    }
+    out[id] = item;
+  }
+  return out;
+}
 function writeLayout(body) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
-  const hasKeys = 'keys' in body;
-  const hasPad = 'pad' in body;
-  const hasPos = 'pos' in body;
-  if (!hasKeys && !hasPad && !hasPos) return null;
-  const keys = hasKeys ? body.keys : undefined;
-  if (hasKeys && (!Array.isArray(keys) || keys.length > 128 || !keys.every((k) => typeof k === 'string' && CODE_RE.test(k)))) return null;
-  const pad = hasPad ? body.pad : undefined;
-  if (hasPad) {
-    if (!pad || typeof pad !== 'object' || Array.isArray(pad)) return null;
+  if (!isObject(body)) return null;
+  const fields = ['keys', 'pad', 'pos', 'macros', 'profiles'].filter((f) => f in body);
+  if (!fields.length) return null;
+  const next = {};
+  if ('keys' in body && !(next.keys = cleanKeys(body.keys))) return null;
+  if ('pad' in body) {
+    const pad = body.pad;
+    if (!isObject(pad)) return null;
     const entries = Object.entries(pad);
     if (entries.length > 40 || !entries.every(([id, code]) => PAD_ID_RE.test(id) && typeof code === 'string' && CODE_RE.test(code))) return null;
+    next.pad = Object.fromEntries(entries);
   }
-  const pos = hasPos ? body.pos : undefined;
-  if (hasPos) {
-    if (!pos || typeof pos !== 'object' || Array.isArray(pos)) return null;
-    const entries = Object.entries(pos);
-    const fraction = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
-    if (entries.length > 129 || !entries.every(([code, xy]) => CODE_RE.test(code) && Array.isArray(xy) && xy.length === 2 && xy.every(fraction))) return null;
-  }
+  if ('pos' in body && !(next.pos = cleanPos(body.pos))) return null;
+  if ('macros' in body && !(next.macros = cleanMacros(body.macros))) return null;
+  if ('profiles' in body && !(next.profiles = cleanProfiles(body.profiles))) return null;
   const previous = readLayout() || {};
-  const layout = {
-    keys: hasKeys ? [...new Set(keys)] : previous.keys ?? null,
-    pad: hasPad ? Object.fromEntries(Object.entries(pad)) : previous.pad ?? null,
-    pos: hasPos ? Object.fromEntries(Object.entries(pos)) : previous.pos ?? null,
-    rev: (previous.rev || 0) + 1,
-    updatedAt: new Date().toISOString(),
-  };
+  const layout = { keys: null, pad: null, pos: null, macros: null, profiles: null };
+  for (const f of Object.keys(layout)) layout[f] = f in next ? next[f] : previous[f] ?? null;
+  layout.rev = (previous.rev || 0) + 1;
+  layout.updatedAt = new Date().toISOString();
   const tmp = LAYOUT_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(layout));
   fs.renameSync(tmp, LAYOUT_FILE);
@@ -360,11 +418,11 @@ const server = http.createServer((req, res) => {
       res.writeHead(allowed ? 204 : 403, cors);
       return res.end();
     }
-    if (req.method === 'GET') return sendJson(res, 200, readLayout() || { keys: null, pad: null, pos: null, rev: 0 }, cors);
+    if (req.method === 'GET') return sendJson(res, 200, readLayout() || { keys: null, pad: null, pos: null, macros: null, profiles: null, rev: 0 }, cors);
     if (req.method === 'PUT') {
       // A write: only pages served from this tailnet.
       if (!req.headers.origin || !allowed) return sendJson(res, 403, { error: 'origin' });
-      readJson(req).then((body) => {
+      readJson(req, 262144).then((body) => {
         const saved = writeLayout(body);
         sendJson(res, saved ? 200 : 400, saved || { error: 'layout' }, cors);
       });

@@ -60,6 +60,57 @@ const STRINGS = {
     gameGroupSymbols: '기호',
     gameGroupArrows: '방향키',
     gameGroupMouse: '마우스',
+    macroMine: '내가 만든 버튼',
+    macroMineSub: '누르면 화면에 넣고, 다시 누르면 뺍니다',
+    macroNewCombo: '+ 조합키 만들기',
+    macroNewText: '+ 문장 만들기',
+    macroCombo: '조합키',
+    macroText: '문장',
+    macroEdit: '수정',
+    macroSave: '저장',
+    macroCancel: '취소',
+    macroDelete: '이 버튼 지우기',
+    macroDeleteSure: '한 번 더 누르면 지웁니다',
+    macroNewComboTitle: '조합키 만들기',
+    macroNewTextTitle: '문장 만들기',
+    macroEditComboTitle: '조합키 수정',
+    macroEditTextTitle: '문장 수정',
+    macroName: '버튼 이름',
+    macroNameAuto: '비워 두면 자동으로 붙습니다',
+    macroSteps: '누를 순서',
+    macroStepsEmpty: '아래에서 키를 차례로 누르세요',
+    macroStepsSub: '순서 안의 키를 누르면 뺍니다',
+    macroClear: '모두 지우기',
+    macroAddKey: '키 고르기',
+    macroGap: '키 사이 간격',
+    macroGapSub: '한 키를 뗀 뒤 다음 키를 누르기까지',
+    macroHold: '키를 누르고 있는 시간',
+    macroHoldSub: '게임이 놓치지 않게 잠깐 누르고 있습니다',
+    macroTotal: '전체 약',
+    macroTextLabel: '보낼 문장',
+    macroTextPlaceholder: '예: 안녕하세요! 파티 구해요',
+    macroEnter: 'Enter 누르기',
+    macroEnterNone: '안 누름',
+    macroEnterAfter: '끝에',
+    macroEnterBoth: '앞뒤로',
+    macroEnterSub: '채팅창을 Enter로 여는 게임은 \'앞뒤로\'를 고르세요',
+    macroNeedSteps: '누를 키를 하나 이상 고르세요',
+    macroNeedText: '보낼 문장을 쓰세요',
+    macroFull: '버튼은 60개까지 만들 수 있습니다',
+    profile: '프로필',
+    profileTitle: '버튼 배치 프로필',
+    profileSub: '고른 프로필은 이 기기에서 이 화면에 기억됩니다',
+    profileButtons: '버튼 {n}개',
+    profileNow: '사용 중',
+    profileRename: '이름 바꾸기',
+    profileDelete: '지우기',
+    profileDeleteSure: '한 번 더 누르면 지웁니다',
+    profileNewName: '새 프로필 이름',
+    profileNewEmpty: '빈 배치로 만들기',
+    profileNewCopy: '지금 배치 복사',
+    profileFull: '프로필은 20개까지 만들 수 있습니다',
+    profileDefault: '기본',
+    profileGone: '고른 프로필이 다른 기기에서 지워져 기본 프로필로 돌아왔습니다',
     mouseLeft: '왼쪽 클릭',
     mouseRight: '오른쪽 클릭',
     mouseMiddle: '가운데 클릭',
@@ -147,6 +198,57 @@ const STRINGS = {
     gameGroupSymbols: 'Symbols',
     gameGroupArrows: 'Arrows',
     gameGroupMouse: 'Mouse',
+    macroMine: 'Your buttons',
+    macroMineSub: 'Tap to put on screen, tap again to remove',
+    macroNewCombo: '+ New key combo',
+    macroNewText: '+ New sentence',
+    macroCombo: 'Combo',
+    macroText: 'Sentence',
+    macroEdit: 'Edit',
+    macroSave: 'Save',
+    macroCancel: 'Cancel',
+    macroDelete: 'Delete this button',
+    macroDeleteSure: 'Tap again to delete',
+    macroNewComboTitle: 'New key combo',
+    macroNewTextTitle: 'New sentence',
+    macroEditComboTitle: 'Edit key combo',
+    macroEditTextTitle: 'Edit sentence',
+    macroName: 'Button name',
+    macroNameAuto: 'Leave empty for an automatic name',
+    macroSteps: 'Keys in order',
+    macroStepsEmpty: 'Tap keys below in order',
+    macroStepsSub: 'Tap a key in the list to remove it',
+    macroClear: 'Clear',
+    macroAddKey: 'Pick keys',
+    macroGap: 'Gap between keys',
+    macroGapSub: 'From releasing one key to pressing the next',
+    macroHold: 'Hold each key for',
+    macroHoldSub: 'Held briefly so games do not miss it',
+    macroTotal: 'About',
+    macroTextLabel: 'Sentence to send',
+    macroTextPlaceholder: 'e.g. Hi! Looking for a party',
+    macroEnter: 'Press Enter',
+    macroEnterNone: 'No',
+    macroEnterAfter: 'After',
+    macroEnterBoth: 'Before and after',
+    macroEnterSub: 'Pick "Before and after" for games that open chat with Enter',
+    macroNeedSteps: 'Pick at least one key',
+    macroNeedText: 'Write the sentence to send',
+    macroFull: 'Up to 60 buttons can be made',
+    profile: 'Profile',
+    profileTitle: 'Button layout profiles',
+    profileSub: 'This device remembers the chosen profile for this screen',
+    profileButtons: '{n} buttons',
+    profileNow: 'In use',
+    profileRename: 'Rename',
+    profileDelete: 'Delete',
+    profileDeleteSure: 'Tap again to delete',
+    profileNewName: 'New profile name',
+    profileNewEmpty: 'Start empty',
+    profileNewCopy: 'Copy current layout',
+    profileFull: 'Up to 20 profiles',
+    profileDefault: 'Default',
+    profileGone: 'The chosen profile was deleted on another device; back to the default profile',
     mouseLeft: 'Left click',
     mouseRight: 'Right click',
     mouseMiddle: 'Middle click',
@@ -709,13 +811,103 @@ export const GAME_KEY_GROUPS = [
 ];
 const GAME_KEY_SET = new Set(GAME_KEY_GROUPS.flatMap(([, codes]) => codes));
 export const DEFAULT_GAME_KEYS = ['AltLeft'];
-// Every key in the picker may be added once; there is no other cap.
-export const MAX_GAME_KEYS = GAME_KEY_SET.size;
+// User-made buttons ("macros"): a key combo pressed in order, or a saved
+// sentence. Their ids (M1, M2, …) sit in the key list next to key codes.
+export const MAX_MACROS = 60;
+export const MAX_MACRO_STEPS = 16;
+export const MAX_MACRO_TEXT = 500;
+export const MAX_MACRO_GAP = 5000;
+export const MAX_MACRO_HOLD = 2000;
+export const MACRO_GAP_DEFAULT = 20;
+export const MACRO_HOLD_DEFAULT = MIN_TAP_MS;
+export const MACRO_ENTER = ['none', 'after', 'both'];
+const MACRO_ID_RE = /^M\d{1,3}$/;
+export const isMacroId = (id) => typeof id === 'string' && MACRO_ID_RE.test(id);
+// Every key in the picker and every made button may be added once.
+export const MAX_GAME_KEYS = GAME_KEY_SET.size + MAX_MACROS;
+// Keys a combo may press: the picker keys plus the arrows.
+export const COMBO_KEY_GROUPS = [['gameGroupArrows', ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']], ...GAME_KEY_GROUPS];
+const COMBO_KEY_SET = new Set(COMBO_KEY_GROUPS.flatMap(([, codes]) => codes));
+const clampInt = (v, max, fallback) => (Number.isFinite(v) ? Math.round(Math.max(0, Math.min(max, v))) : fallback);
+const cut = (v, n) => [...String(v ?? '')].slice(0, n).join('');
+export function normalizeMacro(m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+  const label = cut(m.label, 24).trim();
+  if (m.kind === 'combo') {
+    const steps = Array.isArray(m.steps) ? m.steps.filter((k) => COMBO_KEY_SET.has(k)).slice(0, MAX_MACRO_STEPS) : [];
+    if (!steps.length) return null;
+    return { kind: 'combo', label, steps, gap: clampInt(m.gap, MAX_MACRO_GAP, MACRO_GAP_DEFAULT), hold: clampInt(m.hold, MAX_MACRO_HOLD, MACRO_HOLD_DEFAULT) };
+  }
+  if (m.kind === 'text') {
+    const text = cut(m.text, MAX_MACRO_TEXT);
+    if (!text) return null;
+    return { kind: 'text', label, text, enter: MACRO_ENTER.includes(m.enter) ? m.enter : 'none' };
+  }
+  return null;
+}
+export function normalizeMacros(map) {
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return {};
+  const out = {};
+  for (const id of Object.keys(map).filter(isMacroId).sort((a, b) => a.slice(1) - b.slice(1))) {
+    if (Object.keys(out).length >= MAX_MACROS) break;
+    const m = normalizeMacro(map[id]);
+    if (m) out[id] = m;
+  }
+  return out;
+}
+// The smallest free id with the given prefix (M1, M2, … or P1, P2, …).
+export function nextId(prefix, map, max = 999) {
+  for (let i = 1; i <= max; i++) if (!(prefix + i in (map || {}))) return prefix + i;
+  return null;
+}
+export function macroLabel(m) {
+  if (!m) return '?';
+  if (m.label) return m.label;
+  if (m.kind === 'combo') {
+    const names = m.steps.map(keyLabel);
+    return names.length > 3 ? names.slice(0, 3).join('›') + '…' : names.join('›');
+  }
+  const text = [...m.text.replace(/\s+/g, ' ').trim()];
+  return text.length > 6 ? text.slice(0, 5).join('') + '…' : text.join('');
+}
+// How long a combo takes: every key is held `hold` ms, with `gap` ms between.
+export const comboDuration = (m) => m.steps.length * m.hold + Math.max(0, m.steps.length - 1) * m.gap;
+// Press a combo through an input sequence (`api` from input.sequence): each
+// key goes down, stays `hold` ms, comes up, then `gap` ms before the next.
+// Stops early when input is reset, always releasing the key it pressed.
+export async function runCombo(api, m, wait) {
+  for (let i = 0; i < m.steps.length; i++) {
+    if (!api.alive()) return false;
+    const code = m.steps[i];
+    api.down(code);
+    if (m.hold) await wait(m.hold);
+    api.up(code);
+    if (i < m.steps.length - 1 && m.gap) await wait(m.gap);
+  }
+  return true;
+}
+// Layout profiles: P0 is the layout stored at the top level (keys/pos); the
+// others carry their own keys/pos. Only P0 cannot be deleted.
+export const MAX_PROFILES = 20;
+const PROFILE_ID_RE = /^P\d{1,3}$/;
+export const isProfileId = (id) => typeof id === 'string' && PROFILE_ID_RE.test(id);
+export function normalizeProfiles(map, defaultName = 'Default') {
+  const src = map && typeof map === 'object' && !Array.isArray(map) ? map : {};
+  const out = { P0: { name: cut(src.P0?.name, 24).trim() || defaultName } };
+  for (const id of Object.keys(src).filter((k) => isProfileId(k) && k !== 'P0').sort((a, b) => a.slice(1) - b.slice(1))) {
+    if (Object.keys(out).length >= MAX_PROFILES) break;
+    const p = src[id];
+    if (!p || typeof p !== 'object') continue;
+    out[id] = { name: cut(p.name, 24).trim() || id, keys: normalizeGameKeys(p.keys) || [], pos: normalizeGamePos(p.pos) || {} };
+  }
+  return out;
+}
 const KEY_LABELS = {
   ShiftLeft: 'Shift', ControlLeft: 'Ctrl', AltLeft: 'Alt', MetaLeft: 'Cmd', Space: 'Space', Enter: 'Enter',
   Escape: 'Esc', Tab: 'Tab', Backspace: '⌫', Delete: 'Del', Insert: 'Ins', Home: 'Home', End: 'End',
   PageUp: 'PgUp', PageDown: 'PgDn', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
   Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backquote: '`',
+  ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
 };
 export function keyLabel(code) {
   if (KEY_LABELS[code]) return KEY_LABELS[code];
@@ -766,7 +958,7 @@ export function normalizeGamePos(pos) {
   for (const code of Object.keys(pos).sort()) {
     if (Object.keys(out).length >= MAX_GAME_KEYS + 1) break;
     const v = pos[code];
-    if (code !== PAD_CROSS && !GAME_KEY_SET.has(code)) continue;
+    if (code !== PAD_CROSS && !GAME_KEY_SET.has(code) && !isMacroId(code)) continue;
     if (!Array.isArray(v) || v.length !== 2 || !v.every((n) => typeof n === 'number' && Number.isFinite(n))) continue;
     out[code] = v.map((n) => Math.round(Math.max(0, Math.min(1, n)) * 10000) / 10000);
   }
@@ -832,52 +1024,45 @@ export function snapPlacement(want, others = [], box, { gap = 8, snap = 16 } = {
 }
 export function normalizeGameKeys(keys) {
   if (!Array.isArray(keys)) return null;
-  return [...new Set(keys.filter((k) => GAME_KEY_SET.has(k)))].slice(0, MAX_GAME_KEYS);
+  return [...new Set(keys.filter((k) => GAME_KEY_SET.has(k) || isMacroId(k)))].slice(0, MAX_GAME_KEYS);
 }
 
-export function createLayoutSync({ fetchImpl, storage, configUrl = '/hkt-config.json', base } = {}) {
+// Shared game-mode layout. `profile()` names the layout in use: P0 is the
+// top-level keys/pos, other profiles live under `profiles`. Made buttons
+// (`macros`) are shared by every profile.
+export function createLayoutSync({ fetchImpl, storage, configUrl = '/hkt-config.json', base, profile = () => 'P0', defaultProfileName = 'Default' } = {}) {
   const doFetch = fetchImpl || ((...args) => fetch(...args));
   const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
-  const CACHE = 'tailremote.hkt.gameLayout';
   let urlPromise = null;
-  function cached() {
+  const readCache = (name, norm, fallback) => {
     try {
-      const keys = normalizeGameKeys(JSON.parse(store?.getItem(CACHE) || 'null')?.keys);
-      if (keys) return keys;
+      const v = norm(JSON.parse(store?.getItem(name) || 'null'));
+      if (v) return v;
     } catch {}
-    return [...DEFAULT_GAME_KEYS];
-  }
-  function cache(keys) {
+    return fallback();
+  };
+  const writeCache = (name, value) => {
     try {
-      store?.setItem(CACHE, JSON.stringify({ keys }));
+      store?.setItem(name, JSON.stringify(value));
     } catch {}
-  }
+  };
+  const CACHE = 'tailremote.hkt.gameLayout';
+  const cachedP0 = () => readCache(CACHE, (v) => normalizeGameKeys(v?.keys), () => [...DEFAULT_GAME_KEYS]);
+  const cache = (keys) => writeCache(CACHE, { keys });
   const PAD_CACHE = 'tailremote.hkt.padMap';
-  function cachedPad() {
-    try {
-      const pad = normalizePadMap(JSON.parse(store?.getItem(PAD_CACHE) || 'null'));
-      if (pad) return pad;
-    } catch {}
-    return { ...DEFAULT_PAD_MAP };
-  }
-  function cachePad(pad) {
-    try {
-      store?.setItem(PAD_CACHE, JSON.stringify(pad));
-    } catch {}
-  }
+  const cachedPad = () => readCache(PAD_CACHE, normalizePadMap, () => ({ ...DEFAULT_PAD_MAP }));
+  const cachePad = (pad) => writeCache(PAD_CACHE, pad);
   const POS_CACHE = 'tailremote.hkt.gamePos';
-  function cachedPos() {
-    try {
-      const pos = normalizeGamePos(JSON.parse(store?.getItem(POS_CACHE) || 'null'));
-      if (pos) return pos;
-    } catch {}
-    return {};
-  }
-  function cachePos(pos) {
-    try {
-      store?.setItem(POS_CACHE, JSON.stringify(pos));
-    } catch {}
-  }
+  const cachedP0Pos = () => readCache(POS_CACHE, normalizeGamePos, () => ({}));
+  const cachePos = (pos) => writeCache(POS_CACHE, pos);
+  const MACRO_CACHE = 'tailremote.hkt.gameMacros';
+  const cachedMacros = () => readCache(MACRO_CACHE, (v) => (v ? normalizeMacros(v) : null), () => ({}));
+  const PROFILE_CACHE = 'tailremote.hkt.gameProfiles';
+  const cachedProfiles = () => readCache(PROFILE_CACHE, (v) => (v ? normalizeProfiles(v, defaultProfileName) : null), () => normalizeProfiles(null, defaultProfileName));
+  const pid = () => {
+    const id = profile?.();
+    return isProfileId(id) ? id : 'P0';
+  };
   function storeUrl() {
     urlPromise ||= (async () => {
       try {
@@ -891,22 +1076,72 @@ export function createLayoutSync({ fetchImpl, storage, configUrl = '/hkt-config.
     })();
     return urlPromise;
   }
+  // GET the whole store document; null when unreachable.
+  async function getDoc() {
+    const url = await storeUrl();
+    if (!url) return null;
+    try {
+      const res = await doFetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error(String(res.status));
+      return (await res.json()) || {};
+    } catch {
+      return null;
+    }
+  }
+  // PUT some fields; the saved document, or null when unreachable.
+  async function putDoc(body) {
+    const url = await storeUrl();
+    if (!url) return null;
+    try {
+      const res = await doFetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error(String(res.status));
+      return (await res.json()) || {};
+    } catch {
+      return null;
+    }
+  }
+  async function pullProfiles() {
+    const doc = await getDoc();
+    if (!doc) return { profiles: cachedProfiles(), shared: false };
+    const profiles = normalizeProfiles(doc.profiles, defaultProfileName);
+    writeCache(PROFILE_CACHE, profiles);
+    return { profiles, shared: true };
+  }
+  async function putProfiles(profiles) {
+    const clean = normalizeProfiles(profiles, defaultProfileName);
+    writeCache(PROFILE_CACHE, clean);
+    const doc = await putDoc({ profiles: clean });
+    if (!doc) return { profiles: clean, shared: false };
+    const saved = normalizeProfiles(doc.profiles, defaultProfileName);
+    writeCache(PROFILE_CACHE, saved);
+    return { profiles: saved, shared: true };
+  }
+  // One field (keys or pos) of a profile other than P0.
+  async function pullOther(field) {
+    const { profiles, shared } = await pullProfiles();
+    const p = profiles[pid()];
+    return p ? { [field]: p[field], shared } : { [field]: field === 'keys' ? [] : {}, shared, missing: true };
+  }
+  async function pushOther(field, value) {
+    const id = pid();
+    const latest = await pullProfiles();
+    if (!latest.profiles[id]) return { [field]: value, shared: latest.shared, missing: true };
+    latest.profiles[id] = { ...latest.profiles[id], [field]: value };
+    const saved = latest.shared ? await putProfiles(latest.profiles) : (writeCache(PROFILE_CACHE, latest.profiles), { profiles: latest.profiles, shared: false });
+    return { [field]: saved.profiles[id]?.[field] ?? value, shared: saved.shared };
+  }
   return {
-    cached,
-    // -> { keys, shared }: shared is false when the store is unreachable.
+    cached: () => (pid() === 'P0' ? cachedP0() : cachedProfiles()[pid()]?.keys ?? []),
+    // -> { keys, shared }: shared is false when the store is unreachable;
+    // missing is true when the profile in use no longer exists.
     async pull() {
-      const url = await storeUrl();
-      if (!url) return { keys: cached(), shared: false };
-      try {
-        const res = await doFetch(url, { cache: 'no-store' });
-        if (!res.ok) throw new Error(String(res.status));
-        const keys = normalizeGameKeys((await res.json())?.keys);
-        if (!keys) return this.push(cached());
-        cache(keys);
-        return { keys, shared: true };
-      } catch {
-        return { keys: cached(), shared: false };
-      }
+      if (pid() !== 'P0') return pullOther('keys');
+      const doc = await getDoc();
+      if (!doc) return { keys: cachedP0(), shared: false };
+      const keys = normalizeGameKeys(doc.keys);
+      if (!keys) return this.push(cachedP0());
+      cache(keys);
+      return { keys, shared: true };
     },
     // Apply one change (add/remove) to the latest shared layout, so edits
     // made on another device in the meantime are kept.
@@ -914,76 +1149,81 @@ export function createLayoutSync({ fetchImpl, storage, configUrl = '/hkt-config.
       const latest = await this.pull();
       return this.push(change(latest.keys));
     },
+    async push(keys) {
+      const clean = normalizeGameKeys(keys) || [];
+      if (pid() !== 'P0') return pushOther('keys', clean);
+      cache(clean);
+      const doc = await putDoc({ keys: clean });
+      if (!doc) return { keys: clean, shared: false };
+      return { keys: normalizeGameKeys(doc.keys) || clean, shared: true };
+    },
     // Joystick mapping lives in the same store under `pad`; null = defaults.
     async pullPad() {
-      const url = await storeUrl();
-      if (!url) return { pad: cachedPad(), shared: false };
-      try {
-        const res = await doFetch(url, { cache: 'no-store' });
-        if (!res.ok) throw new Error(String(res.status));
-        const pad = normalizePadMap((await res.json())?.pad) || { ...DEFAULT_PAD_MAP };
-        cachePad(pad);
-        return { pad, shared: true };
-      } catch {
-        return { pad: cachedPad(), shared: false };
-      }
+      const doc = await getDoc();
+      if (!doc) return { pad: cachedPad(), shared: false };
+      const pad = normalizePadMap(doc.pad) || { ...DEFAULT_PAD_MAP };
+      cachePad(pad);
+      return { pad, shared: true };
     },
     async updatePad(change) {
       const latest = await this.pullPad();
       const pad = normalizePadMap(change({ ...latest.pad })) || {};
       cachePad(pad);
-      const url = await storeUrl();
-      if (!url) return { pad, shared: false };
-      try {
-        const res = await doFetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pad }) });
-        if (!res.ok) throw new Error(String(res.status));
-        return { pad: normalizePadMap((await res.json())?.pad) || pad, shared: true };
-      } catch {
-        return { pad, shared: false };
-      }
+      const doc = await putDoc({ pad });
+      if (!doc) return { pad, shared: false };
+      return { pad: normalizePadMap(doc.pad) || pad, shared: true };
     },
     cachedPad,
-    // Free button positions live in the same store under `pos`.
-    cachedPos,
+    // Free button positions: `pos` (P0) or the profile's own.
+    cachedPos: () => (pid() === 'P0' ? cachedP0Pos() : cachedProfiles()[pid()]?.pos ?? {}),
     async pullPos() {
-      const url = await storeUrl();
-      if (!url) return { pos: cachedPos(), shared: false };
-      try {
-        const res = await doFetch(url, { cache: 'no-store' });
-        if (!res.ok) throw new Error(String(res.status));
-        const pos = normalizeGamePos((await res.json())?.pos) || {};
-        cachePos(pos);
-        return { pos, shared: true };
-      } catch {
-        return { pos: cachedPos(), shared: false };
-      }
+      if (pid() !== 'P0') return pullOther('pos');
+      const doc = await getDoc();
+      if (!doc) return { pos: cachedP0Pos(), shared: false };
+      const pos = normalizeGamePos(doc.pos) || {};
+      cachePos(pos);
+      return { pos, shared: true };
     },
     async updatePos(change) {
       const latest = await this.pullPos();
       const pos = normalizeGamePos(change({ ...latest.pos })) || {};
+      if (pid() !== 'P0') return pushOther('pos', pos);
       cachePos(pos);
-      const url = await storeUrl();
-      if (!url) return { pos, shared: false };
-      try {
-        const res = await doFetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pos }) });
-        if (!res.ok) throw new Error(String(res.status));
-        return { pos: normalizeGamePos((await res.json())?.pos) || pos, shared: true };
-      } catch {
-        return { pos, shared: false };
-      }
+      const doc = await putDoc({ pos });
+      if (!doc) return { pos, shared: false };
+      return { pos: normalizeGamePos(doc.pos) || pos, shared: true };
     },
-    async push(keys) {
-      const clean = normalizeGameKeys(keys) || [];
-      cache(clean);
-      const url = await storeUrl();
-      if (!url) return { keys: clean, shared: false };
-      try {
-        const res = await doFetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: clean }) });
-        if (!res.ok) throw new Error(String(res.status));
-        return { keys: normalizeGameKeys((await res.json())?.keys) || clean, shared: true };
-      } catch {
-        return { keys: clean, shared: false };
+    // Made buttons, shared by every profile.
+    cachedMacros,
+    async pullMacros() {
+      const doc = await getDoc();
+      if (!doc) return { macros: cachedMacros(), shared: false };
+      const macros = normalizeMacros(doc.macros);
+      writeCache(MACRO_CACHE, macros);
+      return { macros, shared: true };
+    },
+    async updateMacros(change) {
+      const latest = await this.pullMacros();
+      const macros = normalizeMacros(change({ ...latest.macros }));
+      writeCache(MACRO_CACHE, macros);
+      const doc = latest.shared ? await putDoc({ macros }) : null;
+      if (!doc) return { macros, shared: false };
+      const saved = normalizeMacros(doc.macros);
+      writeCache(MACRO_CACHE, saved);
+      return { macros: saved, shared: true };
+    },
+    // Profile list: { P0: {name}, P1: {name, keys, pos}, … }.
+    cachedProfiles,
+    pullProfiles,
+    async updateProfiles(change) {
+      const latest = await pullProfiles();
+      const next = change(structuredClone(latest.profiles));
+      if (!latest.shared) {
+        const clean = normalizeProfiles(next, defaultProfileName);
+        writeCache(PROFILE_CACHE, clean);
+        return { profiles: clean, shared: false };
       }
+      return putProfiles(next);
     },
   };
 }
@@ -1243,9 +1483,10 @@ function loadSettings(hostKey) {
       typing: raw.typing === 'sentence' ? 'sentence' : 'live',
       scrollSpeed: Number.isFinite(raw.scrollSpeed) ? Math.min(SCROLL_SPEED_MAX, Math.max(SCROLL_SPEED_MIN, raw.scrollSpeed)) : 1,
       scrollInvert: Boolean(raw.scrollInvert),
+      profile: isProfileId(raw.profile) ? raw.profile : 'P0',
     };
   } catch {
-    return { viewOnly: false, speed: 1, gameHangul: 'auto', typing: 'live', scrollSpeed: 1, scrollInvert: false };
+    return { viewOnly: false, speed: 1, gameHangul: 'auto', typing: 'live', scrollSpeed: 1, scrollInvert: false, profile: 'P0' };
   }
 }
 
@@ -1279,7 +1520,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   const viewer = document.getElementById('viewer') || document.body;
   const hostKey = () => getHost?.()?.name || 'default';
   let settingsKey = null;
-  let settings = { viewOnly: false, speed: 1, gameHangul: 'auto', typing: 'live', scrollSpeed: 1, scrollInvert: false };
+  let settings = { viewOnly: false, speed: 1, gameHangul: 'auto', typing: 'live', scrollSpeed: 1, scrollInvert: false, profile: 'P0' };
   const current = () => {
     const key = hostKey();
     if (key !== settingsKey) {
@@ -1663,8 +1904,13 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   // free for placed buttons once every button has been dragged out.
   const addPad = el('button', { type: 'button', class: 'hktPadAdd', 'aria-label': tr('gameAdd'), title: tr('gameAdd'), text: '+' });
   addPad.hidden = true;
-  addPad.addEventListener('click', () => setPicker(true));
-  const padTools = el('div', { class: 'hktPadTools' }, [undoPad, resetPad, addPad, editPad, closePad]);
+  addPad.addEventListener('click', () => {
+    sheetMode = 'keys';
+    setPicker(true);
+  });
+  // Profile chip: the layout in use; tap to switch, add or rename layouts.
+  const profilePad = el('button', { type: 'button', class: 'hktPadProfile', 'aria-haspopup': 'dialog' }, [el('span', { class: 'hktProfileIcon', 'aria-hidden': 'true', text: '▤' }), el('span', { class: 'hktProfileName' })]);
+  const padTools = el('div', { class: 'hktPadTools' }, [profilePad, undoPad, resetPad, addPad, editPad, closePad]);
   const padNote = el('div', { class: 'hktPadNote', role: 'status' });
   // Buttons the user placed somewhere sit in `free`; the rest stay in the
   // bottom-left group. The tools come last so a placed button never covers them.
@@ -1672,8 +1918,8 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   pad.append(actions, cross, free, padTools, padNote);
   viewer.append(pad);
 
-  const layoutSync = createLayoutSync();
-  const game = { keys: layoutSync.cached(), pos: layoutSync.cachedPos(), shared: null, editing: false, dragging: false, pending: null, pendingPos: null };
+  const layoutSync = createLayoutSync({ profile: () => current().profile, defaultProfileName: tr('profileDefault') });
+  const game = { keys: layoutSync.cached(), pos: layoutSync.cachedPos(), macros: layoutSync.cachedMacros(), profiles: layoutSync.cachedProfiles(), shared: null, editing: false, dragging: false, pending: null, pendingPos: null };
   const undo = createUndoStack();
   const snapshot = () => ({ keys: [...game.keys], pos: { ...game.pos } });
   const picker = el('div', { id: 'hktKeyPicker', role: 'dialog', 'aria-label': tr('gamePickTitle') });
@@ -1695,19 +1941,27 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     const grouped = [];
     const placed = [];
     for (const code of game.keys) {
-      const b = el('button', { type: 'button', class: 'hktPadKey hktPadAction' + (code === 'AltLeft' ? ' hktPadAlt' : ''), 'data-code': code, 'aria-label': keyLabel(code) });
-      b.append(el('span', { class: 'hktPadLabel', text: keyLabel(code) }));
+      const macro = isMacroId(code) ? game.macros[code] : null;
+      if (isMacroId(code) && !macro) continue; // deleted on another device
+      const label = macro ? macroLabel(macro) : keyLabel(code);
+      const b = el('button', { type: 'button', class: 'hktPadKey hktPadAction' + (code === 'AltLeft' ? ' hktPadAlt' : '') + (macro ? ' hktPadMacro' : ''), 'data-code': code, 'aria-label': macro ? label + ', ' + tr(macro.kind === 'combo' ? 'macroCombo' : 'macroText') : label });
+      if (macro) b.dataset.kind = macro.kind;
+      b.append(el('span', { class: 'hktPadLabel', text: label }));
+      if (macro) b.append(el('span', { class: 'hktPadKind', 'aria-hidden': 'true', text: macro.kind === 'combo' ? '⇉' : '❝' }));
       if (game.editing) {
         b.append(el('span', { class: 'hktPadRemove', 'aria-hidden': 'true', text: '−' }));
-        b.setAttribute('aria-label', keyLabel(code) + ', ' + tr('gameMove'));
+        b.setAttribute('aria-label', label + ', ' + tr('gameMove'));
         bindPlace(b, code);
+      } else if (macro) {
+        bindMacro(b, code);
       } else {
         bindHold(b, code);
       }
       placeAt(b, game.pos[code]);
       (game.pos[code] ? placed : grouped).push(b);
     }
-    addPad.hidden = !(game.editing && game.keys.length < MAX_GAME_KEYS);
+    addPad.hidden = !game.editing;
+    paintProfile();
     actions.replaceChildren(...grouped);
     free.replaceChildren(...placed);
     showFirstButtons();
@@ -1903,18 +2157,393 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     renderActions();
   });
   let pickFor = null; // joystick input id while the picker maps a joystick button
+  // What the bottom sheet shows: the key list, the made-button editor, or
+  // the profile list.
+  let sheetMode = 'keys';
+  let macroDraft = null; // made button being edited: { id, kind, label, steps, gap, hold, text, enter }
+  let sureDelete = null; // id whose delete button was pressed once
+  const pickHead = (title, sub, buttons) =>
+    el('div', { class: 'hktPickHead' }, [
+      el('span', { class: 'hktRowText' }, [el('span', { class: 'hktRowTitle', text: title }), sub ? el('span', { class: 'hktRowSub', text: sub }) : null].filter(Boolean)),
+      el('div', { class: 'hktPickButtons' }, buttons),
+    ]);
+  const pickButton = (text, onClick, cls = 'hktPickDone') => {
+    const b = el('button', { type: 'button', class: cls, text });
+    b.addEventListener('click', onClick);
+    return b;
+  };
+
+  // --- Made buttons: key combos and saved sentences -------------------------
+  const running = new Set();
+  const paintRunning = (code) => {
+    for (const b of pad.querySelectorAll('.hktPadMacro[data-code="' + code + '"]')) b.classList.toggle('held', running.has(code));
+  };
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  function fireMacro(code) {
+    const m = game.macros[code];
+    if (!m || current().viewOnly || running.has(code)) return;
+    running.add(code);
+    paintRunning(code);
+    const done = () => {
+      running.delete(code);
+      paintRunning(code);
+    };
+    if (m.kind === 'combo') {
+      const ok = input.sequence(async (api) => {
+        try {
+          await runCombo(api, m, sleep);
+        } finally {
+          done();
+        }
+      });
+      if (!ok) done();
+      return;
+    }
+    // A sentence goes the same way as the text box (game Hangul included).
+    // Enter before opens a game's chat box; Enter after sends it.
+    const enter = (before) =>
+      input.sequence(async (api) => {
+        if (!before) await sleep(80);
+        if (!api.down('Enter')) return;
+        await sleep(MIN_TAP_MS);
+        api.up('Enter');
+        if (before) await sleep(150);
+      });
+    if (m.enter === 'both') enter(true);
+    input.sendText(m.text);
+    if (m.enter !== 'none') enter(false);
+    if (!input.sequence(async () => done())) done();
+  }
+  function bindMacro(button, code) {
+    button.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.button > 0 || current().viewOnly || game.editing) return;
+      fireMacro(code);
+    });
+    button.addEventListener('pointerup', (e) => e.stopPropagation());
+    button.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+  function applyMacros({ macros }) {
+    if (JSON.stringify(macros) === JSON.stringify(game.macros)) return;
+    game.macros = macros;
+    renderActions();
+  }
+  function openMacro(id, kind) {
+    const m = id ? game.macros[id] : null;
+    macroDraft = m
+      ? { id, ...structuredClone(m) }
+      : { id: null, kind, label: '', steps: [], gap: MACRO_GAP_DEFAULT, hold: MACRO_HOLD_DEFAULT, text: '', enter: 'none' };
+    macroDraft.steps ||= [];
+    macroDraft.gap ??= MACRO_GAP_DEFAULT;
+    macroDraft.hold ??= MACRO_HOLD_DEFAULT;
+    macroDraft.text ??= '';
+    macroDraft.enter ??= 'none';
+    sureDelete = null;
+    sheetMode = 'macro';
+    renderPicker();
+    picker.scrollTop = 0;
+  }
+  function closeMacro() {
+    macroDraft = null;
+    sheetMode = 'keys';
+    renderPicker();
+  }
+  async function saveMacro() {
+    const m = normalizeMacro(macroDraft);
+    if (!m) {
+      showToast(tr(macroDraft.kind === 'combo' ? 'macroNeedSteps' : 'macroNeedText'));
+      return;
+    }
+    const isNew = !macroDraft.id;
+    const id = macroDraft.id || nextId('M', game.macros);
+    if (isNew && (!id || Object.keys(game.macros).length >= MAX_MACROS)) {
+      showToast(tr('macroFull'));
+      return;
+    }
+    closeMacro();
+    game.macros = { ...game.macros, [id]: m };
+    renderActions();
+    const saved = await layoutSync.updateMacros((map) => ({ ...map, [id]: m }));
+    applyMacros(saved);
+    if (isNew) addKey(id);
+  }
+  async function deleteMacro(id) {
+    closeMacro();
+    if (game.keys.includes(id)) removeKey(id);
+    const { [id]: _gone, ...rest } = game.macros;
+    game.macros = rest;
+    renderActions();
+    applyMacros(await layoutSync.updateMacros((map) => {
+      delete map[id];
+      return map;
+    }));
+  }
+  const numberField = (value, max, onChange) => {
+    const box = el('input', { type: 'number', inputmode: 'numeric', min: '0', max: String(max), step: '1', value: String(value), class: 'hktMacroNumber' });
+    box.addEventListener('input', () => {
+      const n = Number(box.value);
+      if (box.value !== '' && Number.isFinite(n)) onChange(Math.max(0, Math.min(max, Math.round(n))), false);
+    });
+    box.addEventListener('change', () => onChange(Math.max(0, Math.min(max, Math.round(Number(box.value) || 0))), true));
+    return box;
+  };
+  function msRow(title, sub, key, max, presets) {
+    const chips = presets.map((ms) => {
+      const b = el('button', { type: 'button', class: 'hktMsChip', 'data-ms': String(ms), 'aria-pressed': String(macroDraft[key] === ms), text: ms + 'ms' });
+      b.addEventListener('click', () => {
+        macroDraft[key] = ms;
+        renderPicker();
+      });
+      return b;
+    });
+    const box = numberField(macroDraft[key], max, (n, commit) => {
+      macroDraft[key] = n;
+      for (const c of chips) c.setAttribute('aria-pressed', String(Number(c.dataset.ms) === n));
+      paintTotal();
+      if (commit) box.value = String(n);
+    });
+    box.setAttribute('aria-label', title + ' (ms)');
+    box.dataset.field = key;
+    return el('div', { class: 'hktMacroRow' }, [
+      el('div', { class: 'hktMacroLabel' }, [el('span', { text: title }), el('span', { class: 'hktRowSub', text: sub })]),
+      el('div', { class: 'hktMsLine' }, [...chips, el('label', { class: 'hktMsCustom' }, [box, el('span', { text: 'ms' })])]),
+    ]);
+  }
+  let paintTotal = () => {};
+  function renderMacroEditor() {
+    const d = macroDraft;
+    const combo = d.kind === 'combo';
+    const title = tr(d.id ? (combo ? 'macroEditComboTitle' : 'macroEditTextTitle') : combo ? 'macroNewComboTitle' : 'macroNewTextTitle');
+    const rows = [pickHead(title, '', [pickButton(tr('macroCancel'), closeMacro, 'hktPickCancel'), pickButton(tr('macroSave'), saveMacro)])];
+    const name = el('input', { type: 'text', class: 'hktMacroName', maxlength: '24', value: d.label, placeholder: tr('macroNameAuto'), 'aria-label': tr('macroName') });
+    name.addEventListener('input', () => (d.label = name.value));
+    rows.push(el('div', { class: 'hktMacroRow' }, [el('div', { class: 'hktMacroLabel' }, [el('span', { text: tr('macroName') })]), name]));
+    if (combo) {
+      const list = el('div', { class: 'hktComboSteps', role: 'list' });
+      d.steps.forEach((code, i) => {
+        const b = el('button', { type: 'button', class: 'hktComboStep', role: 'listitem', 'aria-label': i + 1 + ': ' + keyLabel(code) }, [el('span', { class: 'hktStepNo', text: String(i + 1) }), el('span', { text: keyLabel(code) }), el('span', { class: 'hktStepX', 'aria-hidden': 'true', text: '×' })]);
+        b.addEventListener('click', () => {
+          d.steps.splice(i, 1);
+          renderPicker();
+        });
+        if (i) list.append(el('span', { class: 'hktStepArrow', 'aria-hidden': 'true', text: '›' }));
+        list.append(b);
+      });
+      if (!d.steps.length) list.append(el('span', { class: 'hktRowSub', text: tr('macroStepsEmpty') }));
+      const clear = pickButton(tr('macroClear'), () => {
+        d.steps = [];
+        renderPicker();
+      }, 'hktPickCancel');
+      clear.disabled = !d.steps.length;
+      rows.push(el('div', { class: 'hktMacroRow' }, [el('div', { class: 'hktMacroLabel hktMacroLabelRow' }, [el('span', { text: tr('macroSteps') + ' (' + d.steps.length + '/' + MAX_MACRO_STEPS + ')' }), clear]), list, d.steps.length ? el('span', { class: 'hktRowSub', text: tr('macroStepsSub') }) : null].filter(Boolean)));
+      rows.push(msRow(tr('macroGap'), tr('macroGapSub'), 'gap', MAX_MACRO_GAP, [0, 10, 20, 50, 100]));
+      rows.push(msRow(tr('macroHold'), tr('macroHoldSub'), 'hold', MAX_MACRO_HOLD, [30, 60, 100]));
+      const total = el('div', { class: 'hktMacroTotal', role: 'status' });
+      paintTotal = () => (total.textContent = d.steps.length ? tr('macroTotal') + ' ' + comboDuration(d) + 'ms' : '');
+      paintTotal();
+      rows.push(total);
+      rows.push(el('div', { class: 'hktPickGroup', text: tr('macroAddKey') }));
+      for (const [group, codes] of COMBO_KEY_GROUPS) {
+        const grid = el('div', { class: 'hktPickGrid' });
+        for (const code of codes) {
+          const b = el('button', { type: 'button', 'data-code': code, text: keyLabel(code) });
+          b.disabled = d.steps.length >= MAX_MACRO_STEPS;
+          b.addEventListener('click', () => {
+            if (d.steps.length >= MAX_MACRO_STEPS) return;
+            d.steps.push(code);
+            renderPicker();
+          });
+          grid.append(b);
+        }
+        rows.push(el('div', { class: 'hktPickGroup', text: tr(group) }), grid);
+      }
+    } else {
+      const text = el('textarea', { class: 'hktMacroText', rows: '3', maxlength: String(MAX_MACRO_TEXT), placeholder: tr('macroTextPlaceholder'), 'aria-label': tr('macroTextLabel') });
+      text.value = d.text;
+      text.addEventListener('input', () => (d.text = text.value));
+      text.addEventListener('keydown', (e) => e.stopPropagation());
+      text.addEventListener('keyup', (e) => e.stopPropagation());
+      rows.push(el('div', { class: 'hktMacroRow' }, [el('div', { class: 'hktMacroLabel' }, [el('span', { text: tr('macroTextLabel') })]), text]));
+      const choices = MACRO_ENTER.map((v) => {
+        const b = el('button', { type: 'button', class: 'hktMsChip', 'data-enter': v, 'aria-pressed': String(d.enter === v), text: tr('macroEnter' + v[0].toUpperCase() + v.slice(1)) });
+        b.addEventListener('click', () => {
+          d.enter = v;
+          for (const c of choices) c.setAttribute('aria-pressed', String(c === b));
+        });
+        return b;
+      });
+      rows.push(el('div', { class: 'hktMacroRow' }, [el('div', { class: 'hktMacroLabel' }, [el('span', { text: tr('macroEnter') }), el('span', { class: 'hktRowSub', text: tr('macroEnterSub') })]), el('div', { class: 'hktMsLine' }, choices)]));
+    }
+    name.addEventListener('keydown', (e) => e.stopPropagation());
+    name.addEventListener('keyup', (e) => e.stopPropagation());
+    if (d.id) {
+      const del = pickButton(tr(sureDelete === d.id ? 'macroDeleteSure' : 'macroDelete'), () => {
+        if (sureDelete === d.id) return deleteMacro(d.id);
+        sureDelete = d.id;
+        renderPicker();
+      }, 'hktPickDanger');
+      rows.push(el('div', { class: 'hktMacroRow hktMacroFoot' }, [del]));
+    }
+    picker.replaceChildren(...rows);
+  }
+  function renderMacroList() {
+    const rows = [el('div', { class: 'hktPickGroup', text: tr('macroMine') + ' · ' + tr('macroMineSub') })];
+    const list = el('div', { class: 'hktMacroList' });
+    for (const [id, m] of Object.entries(game.macros)) {
+      const on = game.keys.includes(id);
+      const toggle = el('button', { type: 'button', class: 'hktMacroToggle', 'data-code': id, 'aria-pressed': String(on) }, [
+        el('span', { class: 'hktMacroKind', text: tr(m.kind === 'combo' ? 'macroCombo' : 'macroText') }),
+        el('span', { class: 'hktMacroTitle', text: macroLabel(m) }),
+        el('span', { class: 'hktRowSub', text: m.kind === 'combo' ? m.steps.map(keyLabel).join(' › ') + ' · ' + m.gap + 'ms' : m.text }),
+      ]);
+      toggle.addEventListener('click', () => (on ? removeKey(id) : addKey(id)));
+      const edit = el('button', { type: 'button', class: 'hktMacroEdit', 'data-edit': id, text: tr('macroEdit') });
+      edit.addEventListener('click', () => openMacro(id));
+      list.append(el('div', { class: 'hktMacroItem' }, [toggle, edit]));
+    }
+    const full = Object.keys(game.macros).length >= MAX_MACROS;
+    const newCombo = pickButton(tr('macroNewCombo'), () => openMacro(null, 'combo'), 'hktMacroNew');
+    const newText = pickButton(tr('macroNewText'), () => openMacro(null, 'text'), 'hktMacroNew');
+    newCombo.dataset.new = 'combo';
+    newText.dataset.new = 'text';
+    newCombo.disabled = newText.disabled = full;
+    rows.push(list, el('div', { class: 'hktMacroNewRow' }, [newCombo, newText]));
+    return rows;
+  }
+
+  // --- Layout profiles -------------------------------------------------------
+  let renaming = null; // profile id whose name is being edited
+  let newName = '';
+  const profileName = (id) => game.profiles[id]?.name || tr('profileDefault');
+  function paintProfile() {
+    profilePad.hidden = game.editing;
+    const name = profileName(current().profile);
+    profilePad.querySelector('.hktProfileName').textContent = name;
+    profilePad.setAttribute('aria-label', tr('profile') + ': ' + name);
+  }
+  function applyProfiles({ profiles }) {
+    game.profiles = profiles;
+    if (!profiles[current().profile]) {
+      if (current().profile !== 'P0') showToast(tr('profileGone'));
+      return switchProfile('P0');
+    }
+    paintProfile();
+    if (sheetMode === 'profiles' && !picker.hidden) renderPicker();
+  }
+  function switchProfile(id) {
+    if (current().profile === id && game.profiles[id]) return;
+    update({ profile: id });
+    held.releaseAll();
+    while (undo.size) undo.pop();
+    game.keys = layoutSync.cached();
+    game.pos = layoutSync.cachedPos();
+    renderActions();
+    layoutSync.pull().then((r) => (r.missing ? null : applyLayout(r)));
+    layoutSync.pullPos().then((r) => (r.missing ? null : applyPos(r)));
+    if (sheetMode === 'profiles' && !picker.hidden) renderPicker();
+  }
+  async function changeProfiles(change) {
+    const next = change(structuredClone(game.profiles));
+    game.profiles = normalizeProfiles(next, tr('profileDefault'));
+    renderPicker();
+    paintProfile();
+    applyProfiles(await layoutSync.updateProfiles(change));
+  }
+  function createProfile(copy) {
+    const name = [...newName.trim()].slice(0, 24).join('');
+    const id = nextId('P', game.profiles);
+    if (!id || Object.keys(game.profiles).length >= MAX_PROFILES) return showToast(tr('profileFull'));
+    const entry = { name: name || tr('profile') + ' ' + id.slice(1), keys: copy ? [...game.keys] : [...DEFAULT_GAME_KEYS], pos: copy ? { ...game.pos } : {} };
+    newName = '';
+    // A new profile is switched to at once, like picking one from the list.
+    setPicker(false);
+    changeProfiles((list) => ({ ...list, [id]: entry })).then(() => switchProfile(id));
+  }
+  function renderProfiles() {
+    const rows = [pickHead(tr('profileTitle'), tr('profileSub'), [pickButton(tr('close'), () => setPicker(false))])];
+    const list = el('div', { class: 'hktProfileList', role: 'radiogroup', 'aria-label': tr('profileTitle') });
+    for (const [id, p] of Object.entries(game.profiles)) {
+      const on = current().profile === id;
+      const count = (id === current().profile ? game.keys : id === 'P0' ? null : p.keys)?.filter((k) => !isMacroId(k) || game.macros[k]).length;
+      if (renaming === id) {
+        const box = el('input', { type: 'text', class: 'hktMacroName', maxlength: '24', value: p.name, 'aria-label': tr('profileRename') });
+        box.addEventListener('keydown', (e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter' && !e.isComposing) save.click();
+        });
+        box.addEventListener('keyup', (e) => e.stopPropagation());
+        const save = pickButton(tr('macroSave'), () => {
+          const name = [...box.value.trim()].slice(0, 24).join('');
+          renaming = null;
+          if (!name || name === p.name) return renderPicker();
+          changeProfiles((list) => ({ ...list, [id]: { ...list[id], name } }));
+        });
+        list.append(el('div', { class: 'hktProfileItem' }, [box, save]));
+        setTimeout(() => box.focus({ preventScroll: true }), 0);
+        continue;
+      }
+      const pick = el('button', { type: 'button', class: 'hktProfilePick', role: 'radio', 'data-profile': id, 'aria-checked': String(on) }, [
+        el('span', { class: 'hktProfileCheck', 'aria-hidden': 'true', text: on ? '●' : '○' }),
+        el('span', { class: 'hktMacroTitle', text: p.name }),
+        el('span', { class: 'hktRowSub', text: on ? tr('profileNow') : count == null ? '' : tr('profileButtons').replace('{n}', String(count)) }),
+      ]);
+      pick.addEventListener('click', () => {
+        switchProfile(id);
+        setPicker(false);
+      });
+      const rename = pickButton(tr('profileRename'), () => {
+        renaming = id;
+        sureDelete = null;
+        renderPicker();
+      }, 'hktMacroEdit');
+      const parts = [pick, rename];
+      if (id !== 'P0') {
+        const del = pickButton(tr(sureDelete === id ? 'profileDeleteSure' : 'profileDelete'), () => {
+          if (sureDelete !== id) {
+            sureDelete = id;
+            return renderPicker();
+          }
+          sureDelete = null;
+          if (current().profile === id) switchProfile('P0');
+          changeProfiles((list) => {
+            delete list[id];
+            return list;
+          });
+        }, 'hktMacroEdit hktPickDanger');
+        del.dataset.delete = id;
+        parts.push(del);
+      }
+      list.append(el('div', { class: 'hktProfileItem' }, parts));
+    }
+    rows.push(list);
+    const name = el('input', { type: 'text', class: 'hktMacroName', maxlength: '24', value: newName, placeholder: tr('profileNewName'), 'aria-label': tr('profileNewName') });
+    name.addEventListener('input', () => (newName = name.value));
+    name.addEventListener('keydown', (e) => e.stopPropagation());
+    name.addEventListener('keyup', (e) => e.stopPropagation());
+    const empty = pickButton(tr('profileNewEmpty'), () => createProfile(false), 'hktMacroNew');
+    const copy = pickButton(tr('profileNewCopy'), () => createProfile(true), 'hktMacroNew');
+    empty.dataset.new = 'empty';
+    copy.dataset.new = 'copy';
+    empty.disabled = copy.disabled = Object.keys(game.profiles).length >= MAX_PROFILES;
+    rows.push(el('div', { class: 'hktProfileNew' }, [name, el('div', { class: 'hktMacroNewRow' }, [empty, copy])]));
+    picker.replaceChildren(...rows);
+  }
+  profilePad.addEventListener('click', () => {
+    if (!picker.hidden && sheetMode === 'profiles') return setPicker(false);
+    sheetMode = 'profiles';
+    renaming = null;
+    sureDelete = null;
+    setPicker(true);
+    layoutSync.pullProfiles().then(applyProfiles);
+  });
+
   function renderPicker() {
+    picker.classList.toggle('hktMacroSheet', !pickFor && sheetMode !== 'keys');
     if (pickFor) return renderJoyPicker();
-    const rows = [
-      el('div', { class: 'hktPickHead' }, [
-        el('span', { class: 'hktRowText' }, [el('span', { class: 'hktRowTitle', text: tr('gamePickTitle') }), el('span', { class: 'hktRowSub', text: tr('gamePickSub') })]),
-        (() => {
-          const done = el('button', { type: 'button', class: 'hktPickDone', text: tr('gameDone') });
-          done.addEventListener('click', () => setPicker(false));
-          return done;
-        })(),
-      ]),
-    ];
+    if (sheetMode === 'macro' && macroDraft) return renderMacroEditor();
+    if (sheetMode === 'profiles') return renderProfiles();
+    const rows = [pickHead(tr('gamePickTitle'), tr('gamePickSub'), [pickButton(tr('gameDone'), () => setPicker(false))]), ...renderMacroList()];
     for (const [group, codes] of GAME_KEY_GROUPS) {
       const grid = el('div', { class: 'hktPickGrid' });
       for (const code of codes) {
@@ -1929,9 +2558,16 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   }
   function setPicker(open) {
     picker.hidden = !open;
-    if (!open) pickFor = null;
+    if (!open) {
+      pickFor = null;
+      sheetMode = 'keys';
+      macroDraft = null;
+      renaming = null;
+      sureDelete = null;
+    }
     picker.classList.toggle('hktJoyPick', Boolean(open && pickFor));
-    picker.setAttribute('aria-label', pickFor ? tr('joyTitle') : tr('gamePickTitle'));
+    picker.classList.toggle('hktMacroSheet', Boolean(open && sheetMode !== 'keys'));
+    picker.setAttribute('aria-label', pickFor ? tr('joyTitle') : sheetMode === 'profiles' ? tr('profileTitle') : tr('gamePickTitle'));
     if (open) renderPicker();
   }
   function setEditing(on) {
@@ -1947,6 +2583,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     if (game.editing) {
       layoutSync.pull().then(applyLayout);
       layoutSync.pullPos().then(applyPos);
+      layoutSync.pullMacros().then(applyMacros);
     }
   });
   renderActions();
@@ -2261,8 +2898,12 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
       held.releaseAll();
       if (game.editing) setEditing(false);
     } else {
-      layoutSync.pull().then(applyLayout);
-      layoutSync.pullPos().then(applyPos);
+      layoutSync.pullProfiles().then((r) => {
+        applyProfiles(r);
+        layoutSync.pull().then((x) => (x.missing ? null : applyLayout(x)));
+        layoutSync.pullPos().then((x) => (x.missing ? null : applyPos(x)));
+      });
+      layoutSync.pullMacros().then(applyMacros);
     }
     pad.hidden = !open;
     document.body.classList.toggle('hkt-move-open', open);

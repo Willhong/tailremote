@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInputHarness } from './input-harness.mjs';
-import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect, cropInset, normalizePadMap, padInputLabel, readPadInputs, createPadDriver, DEFAULT_PAD_MAP, stickVector, scrollVector, createWheelPacer, moveGameKey, createUndoStack, normalizeGamePos, PAD_CROSS, snapPlacement, GAME_KEY_GROUPS } from '../web/hkt-extras.js';
+import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect, cropInset, normalizePadMap, padInputLabel, readPadInputs, createPadDriver, DEFAULT_PAD_MAP, stickVector, scrollVector, createWheelPacer, moveGameKey, createUndoStack, normalizeGamePos, PAD_CROSS, snapPlacement, GAME_KEY_GROUPS, MAX_MACROS, normalizeMacro, normalizeMacros, nextId, macroLabel, comboDuration, runCombo, normalizeProfiles, isMacroId } from '../web/hkt-extras.js';
 
 test('joinJamo assembles loose compatibility jamo and keeps other text', () => {
   assert.equal(joinJamo('ㅎㅏㄴㄱㅡㄹ'), '한글');
@@ -448,7 +448,7 @@ test('normalizeGameKeys drops unknown codes and duplicates and caps the count', 
 
 test('every key in the picker can be added (no cap below the full key list)', () => {
   const all = GAME_KEY_GROUPS.flatMap(([, codes]) => codes);
-  assert.equal(MAX_GAME_KEYS, all.length);
+  assert.equal(MAX_GAME_KEYS, all.length + MAX_MACROS, 'every key plus every made button');
   assert.deepEqual(normalizeGameKeys(all), all);
   const pos = Object.fromEntries([...all, PAD_CROSS].map((c, i) => [c, [i / 100, 0.5]]));
   assert.equal(Object.keys(normalizeGamePos(pos)).length, all.length + 1);
@@ -460,7 +460,8 @@ function memoryStorage() {
 }
 function fakeLayoutServer({ storeUrl = 'https://studio.example:7444/hkt/game-layout', keys = null, down = false } = {}) {
   const state = { keys, puts: [] };
-  const json = (status, body) => ({ ok: status < 300, status, json: async () => body });
+  const json = (status, body) => ({ ok: status < 300, status, json: async () => structuredClone(body) });
+  const doc = (rev) => ({ keys: state.keys, pad: state.pad ?? null, pos: state.pos ?? null, macros: state.macros ?? null, profiles: state.profiles ?? null, rev });
   const fetchImpl = async (url, opts = {}) => {
     if (url === '/hkt-config.json') return storeUrl ? json(200, { layoutStore: storeUrl }) : json(404, {});
     if (down) throw new Error('offline');
@@ -472,9 +473,11 @@ function fakeLayoutServer({ storeUrl = 'https://studio.example:7444/hkt/game-lay
       }
       if ('pad' in body) state.pad = body.pad;
       if ('pos' in body) state.pos = body.pos;
-      return json(200, { keys: state.keys, pad: state.pad ?? null, pos: state.pos ?? null, rev: state.puts.length });
+      if ('macros' in body) state.macros = body.macros;
+      if ('profiles' in body) state.profiles = body.profiles;
+      return json(200, doc(state.puts.length));
     }
-    return json(200, { keys: state.keys, pad: state.pad ?? null, pos: state.pos ?? null, rev: 0 });
+    return json(200, doc(0));
   };
   return { state, fetchImpl };
 }
@@ -850,4 +853,117 @@ test('snapPlacement keeps the control on screen and gives up gracefully when the
   assert.deepEqual(snapPlacement({ x: -50, y: 900, w: 64, h: 64 }, [], BOX), { x: 32, y: 768 });
   const full = [{ left: 0, top: 0, right: 400, bottom: 800 }];
   assert.deepEqual(snapPlacement({ x: 200, y: 400, w: 64, h: 64 }, full, BOX), { x: 200, y: 400 });
+});
+
+test('made buttons: a combo keeps known keys in order and clamps its timing', () => {
+  assert.deepEqual(normalizeMacro({ kind: 'combo', label: ' 점프공격 ', steps: ['AltLeft', 'Bogus', 'ArrowLeft', 'KeyX'], gap: 10.4, hold: 99999 }), {
+    kind: 'combo', label: '점프공격', steps: ['AltLeft', 'ArrowLeft', 'KeyX'], gap: 10, hold: 2000,
+  });
+  assert.equal(normalizeMacro({ kind: 'combo', steps: [] }), null, 'needs a key');
+  assert.deepEqual(normalizeMacro({ kind: 'combo', steps: ['KeyA'] }), { kind: 'combo', label: '', steps: ['KeyA'], gap: 20, hold: 60 }, 'defaults');
+  assert.equal(normalizeMacro({ kind: 'combo', steps: Array(40).fill('KeyA') }).steps.length, 16);
+});
+
+test('made buttons: a sentence keeps its text and Enter choice', () => {
+  assert.deepEqual(normalizeMacro({ kind: 'text', text: '안녕하세요', enter: 'both' }), { kind: 'text', label: '', text: '안녕하세요', enter: 'both' });
+  assert.equal(normalizeMacro({ kind: 'text', text: '' }), null);
+  assert.equal(normalizeMacro({ kind: 'text', text: 'x', enter: 'twice' }).enter, 'none');
+  assert.equal([...normalizeMacro({ kind: 'text', text: '가'.repeat(900) }).text].length, 500);
+  assert.equal(normalizeMacro({ kind: 'beep' }), null);
+});
+
+test('made buttons: the list drops bad ids and entries, ids sort by number', () => {
+  const map = normalizeMacros({ M10: { kind: 'text', text: 'b' }, M2: { kind: 'text', text: 'a' }, X1: { kind: 'text', text: 'c' }, M3: { kind: 'combo', steps: [] } });
+  assert.deepEqual(Object.keys(map), ['M2', 'M10']);
+  assert.equal(nextId('M', map), 'M1');
+  assert.equal(nextId('M', { M1: 1, M2: 1 }), 'M3');
+  assert.ok(isMacroId('M12') && !isMacroId('KeyM') && !isMacroId('M'));
+});
+
+test('made buttons: made ids sit in the key list and keep their spots', () => {
+  assert.deepEqual(normalizeGameKeys(['AltLeft', 'M1', 'M1', 'M99', 'Mx']), ['AltLeft', 'M1', 'M99']);
+  assert.deepEqual(normalizeGamePos({ M1: [0.2, 0.3], Mx: [0.1, 0.1] }), { M1: [0.2, 0.3] });
+});
+
+test('made buttons: labels fall back to the keys or the start of the sentence', () => {
+  assert.equal(macroLabel({ kind: 'combo', label: '', steps: ['ControlLeft', 'KeyC'] }), 'Ctrl›C');
+  assert.equal(macroLabel({ kind: 'combo', label: '', steps: ['KeyA', 'KeyB', 'KeyC', 'KeyD'] }), 'A›B›C…');
+  assert.equal(macroLabel({ kind: 'text', label: '', text: '파티 구해요 레벨 200' }), '파티 구해…');
+  assert.equal(macroLabel({ kind: 'text', label: '인사', text: '안녕' }), '인사');
+});
+
+test('combo: keys go down and up in order with the hold and the gap between', async () => {
+  const log = [];
+  let t = 0;
+  const api = { alive: () => true, down: (c) => log.push([t, 'down', c]), up: (c) => log.push([t, 'up', c]) };
+  const wait = async (ms) => { t += ms; };
+  const m = { kind: 'combo', steps: ['KeyA', 'KeyB', 'KeyC'], gap: 20, hold: 60 };
+  assert.equal(await runCombo(api, m, wait), true);
+  assert.deepEqual(log, [
+    [0, 'down', 'KeyA'], [60, 'up', 'KeyA'],
+    [80, 'down', 'KeyB'], [140, 'up', 'KeyB'],
+    [160, 'down', 'KeyC'], [220, 'up', 'KeyC'],
+  ]);
+  assert.equal(comboDuration(m), 220);
+});
+
+test('combo: stops when input is reset, never leaving a key down', async () => {
+  const log = [];
+  let n = 0;
+  const api = { alive: () => n < 1, down: (c) => log.push('down ' + c), up: (c) => { log.push('up ' + c); n++; } };
+  assert.equal(await runCombo(api, { steps: ['KeyA', 'KeyB'], gap: 0, hold: 0 }, async () => {}), false);
+  assert.deepEqual(log, ['down KeyA', 'up KeyA']);
+});
+
+test('profiles: P0 always exists, others keep their own keys and spots', () => {
+  assert.deepEqual(normalizeProfiles(null, '기본'), { P0: { name: '기본' } });
+  const p = normalizeProfiles({ P0: { name: '메이플', keys: ['KeyA'] }, P2: { name: '보스', keys: ['KeyZ', 'Bogus'], pos: { KeyZ: [0.5, 0.5] } }, Q1: { name: 'x' } }, '기본');
+  assert.deepEqual(p, { P0: { name: '메이플' }, P2: { name: '보스', keys: ['KeyZ'], pos: { KeyZ: [0.5, 0.5] } } });
+});
+
+test('layout sync: each profile keeps its own buttons and spots; P0 stays at the top level', async () => {
+  const server = fakeLayoutServer({ keys: ['AltLeft'] });
+  let active = 'P0';
+  const phone = createLayoutSync({ fetchImpl: server.fetchImpl, storage: memoryStorage(), base: 'https://phone.example/', profile: () => active, defaultProfileName: '기본' });
+  const saved = await phone.updateProfiles((list) => ({ ...list, P1: { name: '보스', keys: ['KeyX'], pos: {} } }));
+  assert.equal(saved.shared, true);
+  assert.deepEqual(Object.keys(server.state.profiles), ['P0', 'P1']);
+  active = 'P1';
+  assert.deepEqual(await phone.pull(), { keys: ['KeyX'], shared: true });
+  assert.deepEqual((await phone.update((keys) => [...keys, 'KeyC'])).keys, ['KeyX', 'KeyC']);
+  await phone.updatePos((pos) => ({ ...pos, KeyC: [0.4, 0.4] }));
+  assert.deepEqual(server.state.profiles.P1, { name: '보스', keys: ['KeyX', 'KeyC'], pos: { KeyC: [0.4, 0.4] } });
+  assert.deepEqual(server.state.keys, ['AltLeft'], 'P0 untouched');
+  assert.equal(server.state.pos, undefined, 'P0 spots untouched');
+  active = 'P0';
+  assert.deepEqual(await phone.pull(), { keys: ['AltLeft'], shared: true });
+  assert.deepEqual(phone.cached(), ['AltLeft']);
+  active = 'P1';
+  assert.deepEqual(phone.cached(), ['KeyX', 'KeyC'], 'cached per profile');
+});
+
+test('layout sync: a profile deleted on another device reports missing', async () => {
+  const server = fakeLayoutServer({ keys: ['AltLeft'] });
+  server.state.profiles = { P0: { name: '기본' } };
+  const sync = createLayoutSync({ fetchImpl: server.fetchImpl, storage: memoryStorage(), base: 'https://phone.example/', profile: () => 'P3' });
+  const r = await sync.pull();
+  assert.equal(r.missing, true);
+  assert.deepEqual(r.keys, []);
+});
+
+test('layout sync: made buttons are shared and offline edits stay on this device', async () => {
+  const server = fakeLayoutServer({ keys: ['AltLeft'] });
+  const phone = createLayoutSync({ fetchImpl: server.fetchImpl, storage: memoryStorage(), base: 'https://phone.example/' });
+  const pc = createLayoutSync({ fetchImpl: server.fetchImpl, storage: memoryStorage(), base: 'https://pc.example/' });
+  await phone.updateMacros((m) => ({ ...m, M1: { kind: 'combo', steps: ['KeyA', 'KeyB'], gap: 10, hold: 60 } }));
+  assert.deepEqual((await pc.pullMacros()).macros, { M1: { kind: 'combo', label: '', steps: ['KeyA', 'KeyB'], gap: 10, hold: 60 } });
+  const offline = createLayoutSync({ fetchImpl: fakeLayoutServer({ down: true }).fetchImpl, storage: memoryStorage(), base: 'https://phone.example/' });
+  const r = await offline.updateMacros(() => ({ M2: { kind: 'text', text: 'hi', enter: 'after' } }));
+  assert.equal(r.shared, false);
+  assert.deepEqual(offline.cachedMacros(), { M2: { kind: 'text', label: '', text: 'hi', enter: 'after' } });
+});
+
+test('arrow keys are labeled with arrows (combo editor and made-button names)', () => {
+  assert.deepEqual(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].map(keyLabel), ['↑', '↓', '←', '→']);
+  assert.equal(macroLabel({ kind: 'combo', label: '', steps: ['ArrowDown', 'ArrowRight', 'KeyZ'] }), '↓›→›Z');
 });

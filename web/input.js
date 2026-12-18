@@ -701,6 +701,17 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
           if (!alive() || !value) return false;
           return defaultTextSender(value) !== false;
         },
+        // HKT fork: key combos hold each key for a while, so a game polling
+        // once per frame sees it. up() always goes out so nothing stays down.
+        down(code) {
+          if (!alive()) return false;
+          emitKey('down', code, 0);
+          return true;
+        },
+        up(code) {
+          emitKey('up', code, 0);
+          return true;
+        },
       };
       queuedMove = null;
       enqueue(async () => {

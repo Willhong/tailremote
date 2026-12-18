@@ -2936,3 +2936,290 @@ body:has(#hktWindowBadge:not([hidden])) #hktMovePad .hktPadNote {
 #hktMovePad .hktPadKey.hktCursorUnder:not(.held) {
   opacity: 0.12;
 }
+
+/* Game mode: layout profile chip (tool row, hidden while editing). */
+#hktMovePad .hktPadProfile {
+  height: 46px;
+  max-width: 150px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#hktMovePad .hktPadProfile[hidden] {
+  display: none;
+}
+#hktMovePad .hktProfileName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Made buttons (key combos, sentences): a wider pill with a small kind mark. */
+#hktMovePad .hktPadAction.hktPadMacro {
+  width: auto;
+  min-width: 64px;
+  max-width: 120px;
+  padding: 0 12px;
+  border-radius: 22px;
+  font-size: 13px;
+  line-height: 1.15;
+}
+#hktMovePad .hktPadMacro .hktPadLabel {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+#hktMovePad .hktPadMacro.hktPlaced {
+  --hw: 60px;
+}
+#hktMovePad .hktPadKind {
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  transform: translateX(-50%);
+  font-size: 10px;
+  opacity: 0.7;
+}
+#hktMovePad .hktPadMacro[data-kind='text'] {
+  border-color: rgba(134, 239, 172, 0.55);
+}
+#hktMovePad .hktPadMacro[data-kind='combo'] {
+  border-color: rgba(253, 186, 116, 0.6);
+}
+
+/* Bottom sheet: made-button list, editor and profile list. */
+#hktKeyPicker .hktPickCancel,
+#hktKeyPicker .hktMacroEdit,
+#hktKeyPicker .hktMacroNew {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: #e4e4e7;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#hktKeyPicker button:disabled {
+  opacity: 0.4;
+}
+#hktKeyPicker .hktPickDanger {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(248, 113, 113, 0.7);
+  background: transparent;
+  color: #fca5a5;
+  font-weight: 600;
+}
+#hktKeyPicker .hktMacroList,
+#hktKeyPicker .hktProfileList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#hktKeyPicker .hktMacroItem,
+#hktKeyPicker .hktProfileItem {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+#hktKeyPicker .hktMacroToggle,
+#hktKeyPicker .hktProfilePick {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: #e4e4e7;
+  text-align: left;
+  font-size: 14px;
+}
+#hktKeyPicker .hktMacroToggle .hktRowSub,
+#hktKeyPicker .hktProfilePick .hktRowSub {
+  grid-column: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#hktKeyPicker .hktMacroTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+#hktKeyPicker .hktMacroKind {
+  grid-row: span 2;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #d4d4d8;
+}
+#hktKeyPicker .hktMacroToggle[aria-pressed='true'],
+#hktKeyPicker .hktProfilePick[aria-checked='true'] {
+  background: rgba(59, 130, 246, 0.42);
+  border-color: rgba(147, 197, 253, 0.9);
+  color: #fff;
+}
+#hktKeyPicker .hktProfileCheck {
+  grid-row: span 2;
+  font-size: 14px;
+}
+#hktKeyPicker .hktMacroItem .hktMacroEdit,
+#hktKeyPicker .hktProfileItem .hktMacroEdit,
+#hktKeyPicker .hktProfileItem .hktPickDone {
+  height: auto;
+  min-height: 48px;
+  border-radius: 10px;
+}
+#hktKeyPicker .hktMacroNewRow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+#hktKeyPicker .hktMacroNewRow .hktMacroNew {
+  flex: 1;
+  min-width: 140px;
+  height: 44px;
+  border-style: dashed;
+}
+#hktKeyPicker .hktProfileNew {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#hktKeyPicker .hktMacroRow {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+#hktKeyPicker .hktMacroLabel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 14px;
+  font-weight: 600;
+}
+#hktKeyPicker .hktMacroLabel .hktRowSub {
+  font-weight: 400;
+}
+#hktKeyPicker .hktMacroLabelRow {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+#hktKeyPicker .hktMacroLabelRow .hktPickCancel {
+  height: 32px;
+}
+#hktKeyPicker .hktMacroName,
+#hktKeyPicker .hktMacroText,
+#hktKeyPicker .hktMacroNumber {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f4f4f5;
+  font: inherit;
+  font-size: 16px;
+}
+#hktKeyPicker .hktProfileItem .hktMacroName {
+  flex: 1;
+}
+#hktKeyPicker .hktMacroText {
+  resize: vertical;
+}
+#hktKeyPicker .hktComboSteps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px dashed var(--line-strong);
+}
+#hktKeyPicker .hktComboStep {
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(253, 186, 116, 0.6);
+  background: rgba(253, 186, 116, 0.12);
+  color: #fff;
+  font-size: 14px;
+}
+#hktKeyPicker .hktStepNo {
+  font-size: 11px;
+  opacity: 0.7;
+}
+#hktKeyPicker .hktStepX {
+  opacity: 0.6;
+}
+#hktKeyPicker .hktStepArrow {
+  color: var(--faint);
+}
+#hktKeyPicker .hktMsLine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+#hktKeyPicker .hktMsChip {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: #e4e4e7;
+  font-size: 14px;
+}
+#hktKeyPicker .hktMsChip[aria-pressed='true'] {
+  background: rgba(59, 130, 246, 0.42);
+  border-color: rgba(147, 197, 253, 0.9);
+  color: #fff;
+}
+#hktKeyPicker .hktMsCustom {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--faint);
+}
+#hktKeyPicker .hktMsCustom .hktMacroNumber {
+  width: 88px;
+}
+#hktKeyPicker .hktMacroTotal {
+  margin-top: 8px;
+  color: #93c5fd;
+  font-size: 13px;
+}
+#hktKeyPicker .hktMacroTotal:empty {
+  display: none;
+}
+#hktKeyPicker .hktMacroFoot {
+  margin-top: 18px;
+  align-items: flex-start;
+}
+/* The editor and the profile list use more of the screen. */
+#hktKeyPicker.hktMacroSheet {
+  max-height: 82vh;
+  max-height: 82dvh;
+}
