@@ -76,6 +76,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         let resources = Bundle.main.resourceURL!.appendingPathComponent("Web")
+        let hkt = HKTRoutes(config: .live(webRoot: resources), platform: HKTSystemPlatform())
+        if !uiTestMode { _ = hkt.startBackups() }
         server = HostHTTPServer(
             webRoot: resources,
             port: uiTestMode ? 0 : TSAccess.localPort,
@@ -99,7 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     guard let entry = host.transfer.download(for: token) else { return nil }
                     return (entry.url, entry.name)
                 }
-            }
+            },
+            hkt: hkt
         )
         host.onDirectConfigChanged = { [server] config, done in
             guard let server else { done(nil); return }

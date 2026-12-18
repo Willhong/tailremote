@@ -7,7 +7,19 @@ final class AppUpdater {
     static let shared = AppUpdater()
     static let didChangeNotification = Notification.Name("TailRemoteAppUpdaterDidChange")
 
-    static let manifestURL = URL(string: "https://updates.tailremote.com/latest.json")!
+    nonisolated static let officialManifestURL = URL(string: "https://updates.tailremote.com/latest.json")!
+    /// HKT fork builds set HKTUpdateManifestURL (an https URL) in Info.plist at
+    /// build time; without it the app checks the official server as upstream does.
+    nonisolated static let manifestURL = manifestURL(infoDictionary: Bundle.main.infoDictionary)
+
+    nonisolated static func manifestURL(infoDictionary: [String: Any]?) -> URL {
+        guard let raw = (infoDictionary?["HKTUpdateManifestURL"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+              let url = URL(string: raw), url.scheme?.lowercased() == "https", url.host?.isEmpty == false else {
+            return officialManifestURL
+        }
+        return url
+    }
 
     enum State: Equatable {
         case idle

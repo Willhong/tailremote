@@ -103,6 +103,7 @@ actor HostHTTPServer {
     private let createUpload: UploadCreator
     private let downloadLookup: DownloadLookup
     private let appleTouchIconProvider: (@Sendable () -> Data?)?
+    private let hkt: HKTRoutes?
     private var remoteOrigin: String?
 
     /// Thread-safe lazily-cached 180×180 PNG rendered once from `TailRemote.icns` in the app bundle.
@@ -149,6 +150,7 @@ actor HostHTTPServer {
         createUpload: @escaping UploadCreator,
         downloadLookup: @escaping DownloadLookup,
         appleTouchIconProvider: (@Sendable () -> Data?)? = nil,
+        hkt: HKTRoutes? = nil,
         pacer: HTTPTransferPacer = .shared
     ) {
         self.pacer = pacer
@@ -158,6 +160,7 @@ actor HostHTTPServer {
         self.createUpload = createUpload
         self.downloadLookup = downloadLookup
         self.appleTouchIconProvider = appleTouchIconProvider
+        self.hkt = hkt
     }
 
     func setRemoteURL(_ url: URL?) { remoteOrigin = url?.absoluteString }
@@ -624,6 +627,7 @@ actor HostHTTPServer {
         case "webmanifest": return (file, "application/manifest+json")
         case "png": return (file, "image/png")
         case "webp": return (file, "image/webp")
+        case "json": return (file, "application/json") // hkt-build.json
         default: return nil
         }
     }
@@ -685,6 +689,25 @@ actor HostHTTPServer {
             } catch {
                 return .error(error.localizedDescription, status: 400)
             }
+        }
+
+        if let hkt, HKTRoutes.handles(request.path) {
+            let body: Data
+            do {
+                body = try await request.readBodyData(maxBytes: HKTRoutes.maxBodyBytes)
+            } catch HTTPBodyError.payloadTooLarge {
+                return .error("Request body too large.", status: 413)
+            } catch {
+                return .error(error.localizedDescription, status: 400)
+            }
+            return await hkt.handle(HKTRequest(
+                method: request.method,
+                path: request.path,
+                origin: request.headers["origin"],
+                ownOrigin: origin,
+                tailnetSuffix: HKTRoutes.tailnetSuffix(fromRemoteOrigin: remoteOrigin),
+                body: body
+            ))
         }
 
         guard request.method == "GET" || request.method == "HEAD" else {
