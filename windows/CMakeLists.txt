@@ -133,6 +133,7 @@ add_library(host STATIC
   host/HostAuth.cpp
   host/HostRoutes.cpp
   host/HostSessionRoutes.cpp
+  host/HKTRoutes.cpp
   host/TailHTTP.cpp
   host/Tailnet.cpp
   host/SettingsStore.cpp
@@ -154,7 +155,7 @@ add_library(host STATIC
   host/VirtualDisplay.cpp
   host/VirtualDisplayPackage.cpp
 )
-target_link_libraries(host PUBLIC rtc winhttp wtsapi32 wintrust version setupapi cfgmgr32 newdev windowscodecs powrprof)
+target_link_libraries(host PUBLIC rtc winhttp wtsapi32 wintrust version setupapi cfgmgr32 newdev windowscodecs powrprof imm32)
 
 add_executable(TailRemote WIN32
   host/Main.cpp

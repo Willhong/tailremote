@@ -51,4 +51,6 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
                           std::string& directError, std::string& lastSessionError,
                           uint64_t& lastSessionErrorAtMs, bool& restorePending,
                           std::optional<std::chrono::steady_clock::time_point>& idleSince);
+// HKT fork: /hkt/front and /hkt/input-source for game Hangul input.
+void registerHktRoutes(http::Server& srv, bool isDirect);
 } // namespace tv::host_detail

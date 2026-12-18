@@ -627,6 +627,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
     });
     srv.Get("/api/displays/{id}/modes",displayModeRoute);
     srv.Post("/api/displays/{id}/mode",displayModeRoute);
+    registerHktRoutes(srv, isDirect);
     registerSessionRoutes(srv, isDirect, test, local, available, mutex, net, rtc, transfer,
                           sessions, directCfg, lastSessionError, lastSessionErrorAtMs, idleSince);
     srv.Get("/icon-180.png", [web](const Req&, Res& res){
