@@ -1,6 +1,7 @@
 // Only the video moves. The same cached rectangle maps local input to the remote desktop.
 export function createZoom(stage, video) {
   let viewport, frame, baseWidth, baseHeight, savedZoom = null;
+  let alignTop = false, windowRect = null;
   let scale = 1,
     maxScale = 1,
     dpr = 1,
@@ -39,6 +40,15 @@ export function createZoom(stage, video) {
 
   function offsetY(start, viewLength, imageLength) {
     const slack = keyboardInset > 0 ? keyboardInset + keyboardMargin : 0;
+    // In window view the visible top is the crop edge, inside the full frame.
+    if (alignTop) {
+      const height = imageLength * (windowRect?.h ?? 1);
+      if (height <= viewLength) {
+        const top = windowRect ? -imageLength * windowRect.y : 0;
+        const covered = Math.max(0, height + slack - viewLength);
+        return Math.max(top - covered, Math.min(top, start));
+      }
+    }
     if (imageLength <= viewLength) {
       const centered = (viewLength - imageLength) / 2;
       return slack > 0
@@ -120,7 +130,7 @@ export function createZoom(stage, video) {
     clearKbPan();
     autoKbShiftY = 0;
     const nextScale = pixelRatio ? pixelRatio / (fit * dpr) : 1;
-    if (keyboardInset > 0 && !kbUserPanned && (kbAnchorNormY !== null || prevShiftNorm !== 0)) {
+    if (keyboardInset > 0 && !kbUserPanned) {
       const savedInset = keyboardInset;
       const savedMargin = keyboardMargin;
       keyboardInset = 0;
@@ -145,7 +155,8 @@ export function createZoom(stage, video) {
     }
   }
 
-  function zoomAt(requested, anchor, target = anchor) {
+  function zoomAt(requested, anchor, target = anchor, crop = windowRect) {
+    windowRect = crop;
     if (!frame) return;
     clearKbPan();
     autoKbShiftY = 0;
@@ -222,6 +233,19 @@ export function createZoom(stage, video) {
       return keyboardInset;
     },
     zoomAt,
+    setAlignTop(on) {
+      if (alignTop === on) return;
+      alignTop = on;
+      if (!frame || frame.height * (windowRect?.h ?? 1) > viewport.height) return;
+      kbUserPanned = false;
+      if (!on && windowRect && frame.height > viewport.height) {
+        const midY = center(viewport).y;
+        const windowY = frame.top + (windowRect.y + windowRect.h / 2) * frame.height;
+        zoomAt(scale, { x: frame.left, y: windowY }, { x: frame.left, y: midY });
+        return;
+      }
+      measure();
+    },
     setKeyboardInset,
     panBy(dx, dy) {
       if (frame && (scale > 1 || keyboardInset > 0)) {
@@ -258,6 +282,7 @@ export function createZoom(stage, video) {
 
 export function createDesktopView(stage, video, extent, getHostScale) {
   let viewMode = 'fit';
+  let alignTop = false;
   let viewport = { left: 0, top: 0, width: 0, height: 0 };
   let imageWidth = 0, imageHeight = 0, imageLeft = 0, imageTop = 0;
   let cachedFrame = null, cachedScrollLeft = 0, cachedScrollTop = 0;
@@ -331,7 +356,7 @@ export function createDesktopView(stage, video, extent, getHostScale) {
     imageWidth = videoWidth * scale;
     imageHeight = videoHeight * scale;
     imageLeft = snapCenter(width, imageWidth, dpr);
-    imageTop = snapCenter(height, imageHeight, dpr);
+    imageTop = alignTop ? 0 : snapCenter(height, imageHeight, dpr);
     cachedScrollLeft = 0;
     cachedScrollTop = 0;
     cachedFrame = {
@@ -377,6 +402,11 @@ export function createDesktopView(stage, video, extent, getHostScale) {
       return cachedFrame;
     },
     get viewMode() { return viewMode; },
+    setAlignTop(on) {
+      if (alignTop === on) return;
+      alignTop = on;
+      measure();
+    },
     setViewMode(next) {
       viewMode = next;
       stage.classList.toggle('actualPixels', next === 'actual');

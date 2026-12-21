@@ -419,6 +419,7 @@ function startViewer() {
       host.displays.length > 1
         ? host.name + ' · ' + display.name + ' · TailRemote'
         : host.name + ' · TailRemote';
+    zoom.setAlignTop(hkt.alignTop());
     if (!touchViewer) zoom.setViewMode(prefs.view);
     setLabel('displayButton', display.name);
     $('displayButton').title = t('toolbar.displayTitle');

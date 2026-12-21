@@ -79,6 +79,57 @@ function createHarness({ stageRect = { left: 0, top: 0, width: 412, height: 915 
   };
 }
 
+test('top alignment survives stream startup, resize and pinch without shifting horizontal pan', () => {
+  const h = createHarness({ stageRect: { left: 10, top: 20, width: 400, height: 800 }, videoWidth: 0, videoHeight: 0 });
+  const { view, video } = h;
+  view.setAlignTop(true);
+  h.setVideoSize(1920, 1080);
+  assert.deepEqual(view.frame, { left: 10, top: 20, width: 400, height: 225 });
+  assert.equal(video.style.transform, 'translate3d(0px,0px,0) scale(1)');
+  view.zoomAt(2, { x: 110, y: 100 });
+  view.panBy(-50, -100);
+  assert.equal(view.frame.top, 20);
+  const left = view.frame.left;
+  view.setAlignTop(false);
+  assert.deepEqual(view.frame, { left, top: 195, width: 800, height: 450 });
+  view.setAlignTop(true);
+  h.setStageRect({ left: 0, top: 8, width: 800, height: 600 });
+  assert.equal(view.frame.top, 8);
+  view.zoomAt(2, { x: 400, y: 200 });
+  view.panBy(0, -50);
+  assert.ok(view.frame.top < 8, 'a taller image can still pan vertically');
+  view.zoomAt(1, { x: 400, y: 200 });
+  assert.equal(view.frame.top, 8);
+});
+
+test('keyboard only shifts a top-aligned screen when it overlaps and restores on dismiss', () => {
+  const { view } = createHarness({ stageRect: { left: 0, top: 0, width: 400, height: 600 } });
+  view.setAlignTop(true);
+  view.setKeyboardInset(300, 210, 0);
+  assert.equal(view.frame.top, 0);
+  view.setKeyboardInset(420, 210, 0);
+  assert.equal(view.frame.top, -30);
+  view.setKeyboardInset(0);
+  assert.equal(view.frame.top, 0);
+  view.setKeyboardInset(300);
+  view.setAlignTop(false);
+  assert.equal(view.frame.top, 187.5);
+});
+
+test('window view aligns the visible crop and releases it on exit', () => {
+  const { view } = createHarness({ stageRect: { left: 0, top: 0, width: 400, height: 600 } });
+  const mid = { x: 200, y: 300 };
+  const rect = { x: 0.375, y: 0.375, w: 0.25, h: 0.25 };
+  view.zoomAt(4, mid, mid, rect);
+  view.setAlignTop(true);
+  assert.equal(view.frame.top + rect.y * view.frame.height, 0);
+  view.setAlignTop(false);
+  assert.equal(view.frame.top + view.frame.height / 2, 300);
+  view.setAlignTop(true);
+  view.zoomAt(1, mid, mid, null);
+  assert.equal(view.frame.top, 0);
+});
+
 test('preserves scale and off-center focal point across transient 0x0 and emptied events', () => {
   const h = createHarness();
   assert.equal(h.view.scale, 1);

@@ -2385,6 +2385,9 @@ body.hkt-move-open #dockKeyboard {
   position: fixed;
   z-index: 30;
   top: calc(env(safe-area-inset-top) + 60px);
+  max-height: calc(100vh - 72px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - 72px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y: auto;
   left: 50%;
   width: min(360px, calc(100vw - 24px));
   transform: translateX(-50%);

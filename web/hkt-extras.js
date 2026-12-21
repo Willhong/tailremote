@@ -14,6 +14,8 @@ const STRINGS = {
     viewOnly: '보기 전용',
     viewOnlySub: '이 화면에서 보내는 마우스·키보드 입력을 막습니다',
     viewOnlyBadge: '보기 전용',
+    alignTop: '화면 맨 위로 정렬',
+    alignTopSub: '세로 공간이 남으면 아래쪽에만 여백을 둡니다',
     speed: '포인터 속도',
     speedSub: '터치패드로 움직일 때의 속도',
     gameHangul: '게임용 한글 입력',
@@ -152,6 +154,8 @@ const STRINGS = {
     viewOnly: 'View only',
     viewOnlySub: 'Block mouse and keyboard input from this viewer',
     viewOnlyBadge: 'View only',
+    alignTop: 'Align screen to top',
+    alignTopSub: 'Keep any extra vertical space below the remote screen',
     speed: 'Pointer speed',
     speedSub: 'Trackpad cursor speed',
     gameHangul: 'Game Hangul input',
@@ -1474,20 +1478,20 @@ const sameRect = (a, b) => a && b && ['x', 'y', 'w', 'h'].every((k) => Math.abs(
 const SCROLL_SPEED_MIN = 0.25;
 const SCROLL_SPEED_MAX = 3;
 function loadSettings(hostKey) {
+  let raw = {};
   try {
-    const raw = JSON.parse(localStorage.getItem('tailremote.hkt.' + hostKey) || '{}');
-    return {
-      viewOnly: Boolean(raw.viewOnly),
-      speed: Number.isFinite(raw.speed) ? Math.min(3, Math.max(0.4, raw.speed)) : 1,
-      gameHangul: raw.gameHangul === true || raw.gameHangul === 'on' ? 'on' : ['off', 'keys'].includes(raw.gameHangul) ? raw.gameHangul : 'auto',
-      typing: raw.typing === 'sentence' ? 'sentence' : 'live',
-      scrollSpeed: Number.isFinite(raw.scrollSpeed) ? Math.min(SCROLL_SPEED_MAX, Math.max(SCROLL_SPEED_MIN, raw.scrollSpeed)) : 1,
-      scrollInvert: Boolean(raw.scrollInvert),
-      profile: isProfileId(raw.profile) ? raw.profile : 'P0',
-    };
-  } catch {
-    return { viewOnly: false, speed: 1, gameHangul: 'auto', typing: 'live', scrollSpeed: 1, scrollInvert: false, profile: 'P0' };
-  }
+    raw = JSON.parse(localStorage.getItem('tailremote.hkt.' + hostKey)) ?? {};
+  } catch {}
+  return {
+    viewOnly: Boolean(raw.viewOnly),
+    alignTop: raw.alignTop === true,
+    speed: Number.isFinite(raw.speed) ? Math.min(3, Math.max(0.4, raw.speed)) : 1,
+    gameHangul: raw.gameHangul === true || raw.gameHangul === 'on' ? 'on' : ['off', 'keys'].includes(raw.gameHangul) ? raw.gameHangul : 'auto',
+    typing: raw.typing === 'sentence' ? 'sentence' : 'live',
+    scrollSpeed: Number.isFinite(raw.scrollSpeed) ? Math.min(SCROLL_SPEED_MAX, Math.max(SCROLL_SPEED_MIN, raw.scrollSpeed)) : 1,
+    scrollInvert: Boolean(raw.scrollInvert),
+    profile: isProfileId(raw.profile) ? raw.profile : 'P0',
+  };
 }
 
 function saveSettings(hostKey, settings) {
@@ -1520,7 +1524,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   const viewer = document.getElementById('viewer') || document.body;
   const hostKey = () => getHost?.()?.name || 'default';
   let settingsKey = null;
-  let settings = { viewOnly: false, speed: 1, gameHangul: 'auto', typing: 'live', scrollSpeed: 1, scrollInvert: false, profile: 'P0' };
+  let settings;
   const current = () => {
     const key = hostKey();
     if (key !== settingsKey) {
@@ -1654,6 +1658,10 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
         update({ viewOnly: on });
         paintViewOnly();
       }),
+      toggleRow(tr('alignTop'), tr('alignTopSub'), s.alignTop, (on) => {
+        update({ alignTop: on });
+        zoom.setAlignTop(on);
+      }),
     ];
     if (touchViewer) {
       const value = el('span', { class: 'hktSpeedValue', text: '×' + s.speed.toFixed(1) });
@@ -1710,7 +1718,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     sheet.replaceChildren(...rows);
   }
 
-  const controlsButton = el('button', { id: 'hktControlsButton', type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
+  const controlsButton = el('button', { id: 'hktControlsButton', type: 'button', 'aria-label': tr('controls'), 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
   controlsButton.innerHTML =
     '<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h10"/><circle cx="6" cy="4" r="1.4" fill="currentColor"/><circle cx="10.5" cy="8" r="1.4" fill="currentColor"/><circle cx="5" cy="12" r="1.4" fill="currentColor"/></svg>';
   controlsButton.append(el('span', { class: 'btnLabel', text: tr('controls') }));
@@ -1769,7 +1777,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   function zoomToWindow(rect) {
     const plan = zoomForRect(zoom.frame, zoom.viewport, zoom.scale, rect, 1);
     if (!plan) return false;
-    zoom.zoomAt(plan.scale, plan.anchor, plan.target);
+    zoom.zoomAt(plan.scale, plan.anchor, plan.target, rect);
     if (screen) screen.style.clipPath = cropInset(rect);
     win.rect = rect;
     return true;
@@ -1802,10 +1810,10 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     win.timer = null;
     win.target = win.rect = null;
     if (screen) screen.style.clipPath = '';
-    if (zoom?.frame && zoom.viewport) {
+    if (zoom?.viewport) {
       const vp = zoom.viewport;
       const mid = { x: vp.left + vp.width / 2, y: vp.top + vp.height / 2 };
-      zoom.zoomAt(1, mid, mid);
+      zoom.zoomAt(1, mid, mid, null);
     }
     document.body.classList.remove('hkt-window-mode');
     paintWindowBadge(note);
@@ -3091,6 +3099,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
 
   return {
     decorateKeyBar,
+    alignTop: () => current().alignTop,
     isViewOnly: () => current().viewOnly,
     pointerSpeed: () => current().speed,
   };

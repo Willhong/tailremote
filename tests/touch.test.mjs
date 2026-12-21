@@ -535,6 +535,11 @@ test('createDesktopView handles fit vs actual pixel scaling and scroll offsets',
   assert.equal(view.frame.left, 10);
   assert.equal(view.frame.top, 20 + 18.5);
   assert.equal(video.style.transform, 'translate(0px,18.5px)');
+  view.setAlignTop(true);
+  assert.equal(view.frame.top, 20);
+  assert.equal(video.style.transform, 'translate(0px,0px)');
+  view.setAlignTop(false);
+  assert.equal(view.frame.top, 20 + 18.5);
 
   // Switch to actual mode at DPR 2 -> 1920 x 1080 CSS px (3840 x 2160 physical px)
   view.setViewMode('actual');
@@ -551,6 +556,9 @@ test('createDesktopView handles fit vs actual pixel scaling and scroll offsets',
   stage.scrollTop = 80;
   assert.equal(view.frame.left, 10 - 120);
   assert.equal(view.frame.top, 20 - 80);
+  view.setAlignTop(true);
+  assert.equal(view.frame.top, 20 - 80);
+  assert.equal(view.frame.left, 10 - 120);
 
   // Dynamic DPR change re-measures actual mode and re-arms density listener
   globalThis.window.devicePixelRatio = 1.5;
