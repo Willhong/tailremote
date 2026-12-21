@@ -1983,7 +1983,6 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     resetPad.disabled = Object.keys(game.pos).length === 0;
     if (!picker.hidden) renderPicker();
     settlePlaced();
-    scheduleReveal();
   }
   // The group wraps upward from the bottom-left (first buttons in the bottom
   // row). When it is taller than its box it scrolls; start at the bottom so
@@ -2025,6 +2024,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
       node.style.setProperty('--fx', String(p.x / box.width));
       node.style.setProperty('--fy', String(p.y / box.height));
     }
+    scheduleReveal();
   }
   window.addEventListener('resize', () => settlePlaced());
   // The game-mode buttons cover part of the screen. While the remote cursor
@@ -2032,18 +2032,19 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
   // is under it shows. It still works when pressed (so a key does not turn
   // into a click), and nothing fades while editing.
   const touchCursorEl = document.getElementById('touchCursor');
+  // Live collection includes the tool row and follows layout/profile changes.
+  const padButtons = pad.getElementsByTagName('button');
   let revealFrame = 0;
   function revealUnderCursor() {
     revealFrame = 0;
-    const nodes = [...actions.children, ...free.children, ...cross.children];
     let p = null;
     if (!pad.hidden && !game.editing && !game.dragging && touchCursorEl && !touchCursorEl.hidden) {
       const r = touchCursorEl.getBoundingClientRect();
       if (r.width || r.height) p = { x: r.left, y: r.top };
     }
-    for (const n of nodes) {
+    for (const n of padButtons) {
       let under = false;
-      if (p) {
+      if (p && !n.hidden) {
         const r = n.getBoundingClientRect();
         under = p.x >= r.left - 4 && p.x <= r.right + 4 && p.y >= r.top - 4 && p.y <= r.bottom + 4;
       }
@@ -2429,6 +2430,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     const name = profileName(current().profile);
     profilePad.querySelector('.hktProfileName').textContent = name;
     profilePad.setAttribute('aria-label', tr('profile') + ': ' + name);
+    scheduleReveal();
   }
   function applyProfiles({ profiles }) {
     game.profiles = profiles;

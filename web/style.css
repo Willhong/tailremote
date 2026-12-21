@@ -2094,6 +2094,7 @@ body.hkt-move-open #dockKeyboard {
 }
 #hktMovePad button {
   pointer-events: auto;
+  transition: opacity 0.12s ease-out;
   touch-action: none;
   -webkit-user-select: none;
   user-select: none;
@@ -2933,10 +2934,7 @@ body:has(#hktWindowBadge:not([hidden])) #hktMovePad .hktPadNote {
 
 /* A game-mode button under the remote cursor fades out so the screen under it
    shows; it still works when pressed. */
-#hktMovePad .hktPadKey {
-  transition: opacity 0.12s ease-out;
-}
-#hktMovePad .hktPadKey.hktCursorUnder:not(.held) {
+#hktMovePad button.hktCursorUnder:not(.held) {
   opacity: 0.12;
 }
 
