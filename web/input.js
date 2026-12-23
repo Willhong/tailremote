@@ -584,7 +584,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     emitKey,
     enqueue,
     paste,
-    keyTap,
+    keyTap: (code) => keySender(code),
     clearLatched,
     consumeLatched,
     releaseLatchedCodes,
@@ -596,6 +596,8 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   // host-specific path (clipboard paste for games) can take over.
   const defaultTextSender = (text) => send({ type: 'text', text });
   let textSender = defaultTextSender;
+  // Same for the soft keyboard's Enter and erase keys.
+  let keySender = keyTap;
   const releaseListeners = new Set();
   function releaseAll(emitWire = true) {
     for (const fn of releaseListeners) {
@@ -664,6 +666,9 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     sendRawText: defaultTextSender,
     setTextSender(fn) {
       textSender = typeof fn === 'function' ? fn : defaultTextSender;
+    },
+    setKeySender(fn) {
+      keySender = typeof fn === 'function' ? fn : keyTap;
     },
     // Put text on the remote clipboard, then press the paste chord. `text`
     // may be a promise of a clipboard payload so callers can delay or batch.

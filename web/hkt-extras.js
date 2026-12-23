@@ -520,7 +520,8 @@ export function hangulKeys(ch) {
 }
 
 // Split text into segments typed under one input source:
-// ko (Korean IME keys), latin (US keys), raw (sent as text).
+// ko (Korean IME keys), latin (US keys), any (digits, space and punctuation
+// without letters around them: same keys under both sources), raw (sent as text).
 export function keySegments(text) {
   const segments = [];
   const neutral = [];
@@ -547,14 +548,14 @@ export function keySegments(text) {
     } else if (US_KEYS[ch]) {
       // Digits, space and punctuation type the same under both sources:
       // keep them with the surrounding segment to avoid extra switches.
-      if (segments.length) push(segments[segments.length - 1].kind === 'raw' ? 'latin' : segments[segments.length - 1].kind, ch, [US_KEYS[ch]]);
+      if (segments.length) push(segments[segments.length - 1].kind === 'raw' ? 'any' : segments[segments.length - 1].kind, ch, [US_KEYS[ch]]);
       else neutral.push(ch);
     } else {
-      flushNeutral('latin');
+      flushNeutral('any');
       push('raw', ch, null);
     }
   }
-  flushNeutral('latin');
+  flushNeutral('any');
   return segments;
 }
 
@@ -580,7 +581,9 @@ export function createInputSourceClient({ fetchImpl } = {}) {
 
 export const KEY_IDLE_RESTORE_MS = 2000;
 
-export function createKeyTyper({ input, source, sleep, settleMs = 30, keyGapMs = 8, idleMs = KEY_IDLE_RESTORE_MS, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (t) => clearTimeout(t), onUnsupported }) {
+// canReadSource: false on hosts without /hkt/input-source.
+// canSwitchForPlain: whether pressKeys may turn Hangul off for Latin letters.
+export function createKeyTyper({ input, source, canReadSource = () => true, canSwitchForPlain = () => true, holdMs = MIN_TAP_MS, sleep, settleMs = 30, keyGapMs = 8, idleMs = KEY_IDLE_RESTORE_MS, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (t) => clearTimeout(t), onUnsupported }) {
   const wait = sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   // One typing session keeps the Korean source on between calls, so a burst
   // of characters costs one switch. It ends (composition committed, original
@@ -602,7 +605,7 @@ export function createKeyTyper({ input, source, sleep, settleMs = 30, keyGapMs =
 
   async function finish() {
     if (session.original === null) return;
-    if (isKoreanSource(session.currentId)) await use(latinId());
+    if (session.composing && isKoreanSource(session.currentId)) await use(latinId());
     if (session.original && session.currentId !== session.original) await use(session.original);
     session.original = session.currentId = null;
     session.composing = false;
@@ -626,57 +629,86 @@ export function createKeyTyper({ input, source, sleep, settleMs = 30, keyGapMs =
     if (session.composing && (code === 'Backspace' || code === 'Delete')) end();
   });
 
+  // plain: text without Hangul outside game Hangul mode. It is pressed even
+  // when the input source is unknown, like a game-mode button would be.
+  function press(text, plain) {
+    const segments = keySegments(text);
+    if (!segments.length) return true;
+    clearTimer(session.timer);
+    // One key is held as long as a game-mode button tap, so a game polling
+    // once per frame sees it. Longer text is typed quickly.
+    const hold = segments.length === 1 && segments[0].keys.length === 1 ? holdMs : 0;
+    return input.sequence(async ({ tap, down, up, text: sendRaw, alive }) => {
+      const needsSource = segments.some((s) => s.kind === 'ko' || s.kind === 'latin');
+      if (needsSource && session.original === null && !(plain && !canReadSource())) {
+        try {
+          session.original = await source.get();
+          session.currentId = session.original;
+        } catch {
+          if (!plain) {
+            onUnsupported?.();
+            sendRaw(text);
+            return;
+          }
+        }
+      }
+      for (const segment of segments) {
+        if (!alive()) break;
+        if (segment.kind === 'raw') {
+          sendRaw(segment.text);
+          continue;
+        }
+        if (plain && segment.kind === 'latin') {
+          // Letters pressed while Hangul is on would come out as Hangul.
+          if (isKoreanSource(session.currentId) && !(canSwitchForPlain() && (await use(latinId())))) {
+            sendRaw(segment.text);
+            continue;
+          }
+        } else if (segment.kind !== 'any' && !(await use(segment.kind === 'ko' ? KOREAN_SOURCE : latinId()))) {
+          if (segment.kind === 'ko') onUnsupported?.();
+          sendRaw(segment.text);
+          continue;
+        }
+        for (const [code, shift] of segment.keys) {
+          if (hold) {
+            if (!alive()) break;
+            if (shift) down('ShiftLeft');
+            down(code);
+            await wait(hold);
+            up(code);
+            if (shift) up('ShiftLeft');
+          } else if (!tap(code, shift)) break;
+          if (keyGapMs) await wait(keyGapMs);
+        }
+        if (segment.kind !== 'any') session.composing = segment.kind === 'ko';
+      }
+      if (session.original !== null) armIdle();
+    });
+  }
+
   return {
     end,
     get active() {
       return session.original !== null;
     },
-    type(text) {
-      const segments = keySegments(text);
-      if (!segments.length) return true;
-      clearTimer(session.timer);
-      return input.sequence(async ({ tap, text: sendRaw, alive }) => {
-        if (session.original === null) {
-          try {
-            session.original = await source.get();
-          } catch {
-            onUnsupported?.();
-            sendRaw(text);
-            return;
-          }
-          session.currentId = session.original;
-        }
-        for (const segment of segments) {
-          if (!alive()) break;
-          const target = segment.kind === 'ko' ? KOREAN_SOURCE : latinId();
-          if (!(await use(target))) {
-            if (segment.kind === 'ko') onUnsupported?.();
-            sendRaw(segment.text);
-            continue;
-          }
-          if (segment.kind === 'raw') {
-            sendRaw(segment.text);
-            continue;
-          }
-          for (const [code, shift] of segment.keys) {
-            if (!tap(code, shift)) break;
-            if (keyGapMs) await wait(keyGapMs);
-          }
-          session.composing = segment.kind === 'ko';
-        }
-        armIdle();
-      });
-    },
+    type: (text) => press(text, false),
+    pressKeys: (text) => press(text, true),
   };
 }
 
 // ---------------------------------------------------------------------------
-// Route soft-keyboard and sentence text. When game Hangul is on, Hangul runs
+// Route soft-keyboard and sentence text. Digits, Latin letters and symbols are
+// pressed as real keys, like game-mode buttons: hosts type a text event as
+// Unicode, which games that read keys ignore. When game Hangul is on, Hangul runs
 // become clipboard pastes; consecutive pastes are spaced so a game does not
 // re-read the previous clipboard, and text typed while a paste is waiting is
 // merged into it as long as nothing else was queued in between.
 
-export function createTextRouter({ input, getHost, isEnabled, strategy, keyTyper, gapMs = GAME_PASTE_GAP_MS, now = () => performance.now(), sleep }) {
+// Longer text goes as one text event: pressing it key by key would keep the
+// input queue (mouse included) busy for seconds.
+export const MAX_KEY_TEXT = 200;
+
+export function createTextRouter({ input, getHost, isEnabled, strategy, keyTyper, hasLatched = () => false, gapMs = GAME_PASTE_GAP_MS, now = () => performance.now(), sleep }) {
   // strategy() -> 'raw' | 'paste' | 'keys'. isEnabled() is the older
   // paste-or-raw switch, kept for callers that only paste.
   const pick = strategy || (() => (isEnabled?.() ? 'paste' : 'raw'));
@@ -718,16 +750,16 @@ export function createTextRouter({ input, getHost, isEnabled, strategy, keyTyper
       if (!keyTyper.type(text)) input.sendRawText(text);
       return;
     }
-    if (how !== 'paste') {
-      input.sendRawText(text);
-      return;
-    }
+    // A word typed while Ctrl or ⌘ is latched must not become shortcuts.
+    const length = [...text].length;
+    const asKeys = keyTyper?.pressKeys && length <= MAX_KEY_TEXT && (length === 1 || !hasLatched());
     for (const run of splitHangulRuns(text)) {
-      if (run.hangul) pasteHangul(run.text);
-      else {
-        pending = null;
-        input.sendRawText(run.text);
+      if (run.hangul && how === 'paste') {
+        pasteHangul(run.text);
+        continue;
       }
+      pending = null;
+      if (run.hangul || !asKeys || !keyTyper.pressKeys(run.text)) input.sendRawText(run.text);
     }
   };
 }
@@ -1588,7 +1620,30 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     return keys.supported;
   }
   checkKeys();
-  const keyTyper = createKeyTyper({ input, source: sourceClient, onUnsupported: () => (keys.supported = false) });
+  const keyTyper = createKeyTyper({
+    input,
+    source: sourceClient,
+    canReadSource: () => keys.supported !== false,
+    // On a Mac each switch takes the focus for a moment, which would close
+    // Spotlight or an open menu. Letters go as text there while Hangul is on.
+    canSwitchForPlain: () => getHost?.()?.platform !== 'macos',
+    onUnsupported: () => (keys.supported = false),
+  });
+  const hasLatched = () => ['ShiftLeft', 'ControlLeft', 'AltLeft', 'MetaLeft'].some((code) => input.hasModifier(code));
+  // Enter and navigation keys are held like a game-mode button tap. Erasing
+  // keys stay instant so key repeat keeps up; latched modifiers need keyTap.
+  function pressKey(code) {
+    if (code === 'Backspace' || code === 'Delete' || hasLatched()) {
+      input.keyTap(code);
+      return;
+    }
+    input.sequence(async ({ down, up }) => {
+      down(code);
+      await new Promise((resolve) => setTimeout(resolve, MIN_TAP_MS));
+      up(code);
+    });
+  }
+  input.setKeySender(pressKey);
   const textStrategy = () => {
     const mode = current().gameHangul;
     if (mode === 'on') return 'paste';
@@ -1596,7 +1651,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     if (mode === 'auto' && frontIsGame()) return keys.supported === false ? 'paste' : 'keys';
     return 'raw';
   };
-  input.setTextSender(createTextRouter({ input, getHost, strategy: textStrategy, keyTyper }));
+  input.setTextSender(createTextRouter({ input, getHost, strategy: textStrategy, keyTyper, hasLatched }));
   const softKeyboard = document.getElementById('softKeyboard');
   softKeyboard?.addEventListener('focus', () => watchFront(true));
   softKeyboard?.addEventListener('blur', () => {
@@ -3048,7 +3103,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     if ((e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') && e.cancelable) {
       e.preventDefault();
       live.flush();
-      input.keyTap('Enter');
+      pressKey('Enter');
     }
   });
   field.addEventListener('input', (e) => {
@@ -3068,7 +3123,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     e.preventDefault();
     if (isLive()) {
       live.flush();
-      input.keyTap('Enter');
+      pressKey('Enter');
     } else {
       submit();
     }
@@ -3093,7 +3148,7 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     for (const [code, label] of [['Home', 'Home'], ['End', 'End'], ['PageUp', 'PgUp'], ['PageDown', 'PgDn'], ['Backspace', '⌫'], ['Enter', '⏎']]) {
       const b = el('button', { type: 'button', 'data-code': code, text: label });
       b.addEventListener('pointerdown', (e) => e.preventDefault());
-      b.addEventListener('click', () => input.keyTap(code));
+      b.addEventListener('click', () => pressKey(code));
       row.append(b);
     }
     bar.prepend(row);

@@ -312,7 +312,7 @@ test('keySegments groups Korean keys, Latin keys and raw text; digits stay with 
     ['raw', '😀'],
   ]);
   assert.deepEqual(segs[0].keys.at(-2), ['Digit2', false]);
-  assert.deepEqual(keySegments('12').map((s) => s.kind), ['latin']);
+  assert.deepEqual(keySegments('12').map((s) => s.kind), ['any']);
 });
 
 function fakeSource(initial, { failSelect = false } = {}) {
@@ -427,6 +427,100 @@ test('text router hands everything to the key typer in keys mode', () => {
   const route = createTextRouter({ input, strategy: () => 'keys', keyTyper: { type: (t) => typed.push(t) } });
   route('hi 한글');
   assert.deepEqual(typed, ['hi 한글']);
+});
+
+// Soft keyboard outside game Hangul mode: keys, not text events.
+function plainSetup({ source, latched = false, ...opts } = {}) {
+  const h = createInputHarness();
+  const timers = manualTimers();
+  const waits = [];
+  const keyTyper = createKeyTyper({ input: h.input, source, sleep: async (ms) => { waits.push(ms); }, ...timers, ...opts });
+  h.input.setTextSender(createTextRouter({ input: h.input, strategy: () => 'raw', keyTyper, hasLatched: () => latched }));
+  const wire = () => h.sent.map((e) => (e.type === 'text' ? 'text:' + e.text : e.action + ':' + e.code));
+  return { h, timers, waits, wire };
+}
+
+test('soft keyboard digit is a held key press and never touches the input source', async () => {
+  const source = fakeSource(KOREAN_SOURCE);
+  const { h, waits, wire } = plainSetup({ source });
+  h.input.sendText('1');
+  await tick();
+  assert.deepEqual(wire(), ['down:Digit1', 'up:Digit1']);
+  assert.equal(waits[0], 60);
+  h.sent.length = 0;
+  h.input.sendText('!');
+  await tick();
+  assert.deepEqual(wire(), ['down:ShiftLeft', 'down:Digit1', 'up:Digit1', 'up:ShiftLeft']);
+  assert.deepEqual(source.log, []);
+});
+
+test('soft keyboard letters are keys; Hangul stays text and order is kept', async () => {
+  const source = fakeSource(LATIN_SOURCE);
+  const { h, wire } = plainSetup({ source });
+  h.input.sendText('a');
+  h.input.sendText('한글');
+  h.input.sendText('b2😀');
+  await tick();
+  assert.deepEqual(wire(), ['down:KeyA', 'up:KeyA', 'text:한글', 'down:KeyB', 'up:KeyB', 'down:Digit2', 'up:Digit2', 'text:😀']);
+  assert.deepEqual(source.log, ['get']);
+});
+
+test('letters while the remote is in Hangul: switched off and back, or sent as text on a Mac', async () => {
+  const win = fakeSource(KOREAN_SOURCE);
+  const a = plainSetup({ source: win });
+  a.h.input.sendText('a');
+  await tick();
+  assert.deepEqual(a.wire(), ['down:KeyA', 'up:KeyA']);
+  a.timers.fire();
+  await tick();
+  assert.deepEqual(win.log, ['get', 'select ' + LATIN_SOURCE, 'select ' + KOREAN_SOURCE]);
+
+  const mac = fakeSource(KOREAN_SOURCE);
+  const b = plainSetup({ source: mac, canSwitchForPlain: () => false });
+  b.h.input.sendText('a');
+  await tick();
+  assert.deepEqual(b.wire(), ['text:a']);
+  b.timers.fire();
+  await tick();
+  assert.deepEqual(mac.log, ['get']);
+});
+
+test('letters are still keys when the host cannot tell its input source', async () => {
+  const source = fakeSource(LATIN_SOURCE);
+  const a = plainSetup({ source, canReadSource: () => false });
+  a.h.input.sendText('a');
+  await tick();
+  assert.deepEqual(a.wire(), ['down:KeyA', 'up:KeyA']);
+  assert.deepEqual(source.log, []);
+  const broken = { get: async () => { throw new Error('500'); }, select: async () => false };
+  const b = plainSetup({ source: broken });
+  b.h.input.sendText('a');
+  await tick();
+  assert.deepEqual(b.wire(), ['down:KeyA', 'up:KeyA']);
+});
+
+test('long text, and a word typed under a latched modifier, go as one text event', async () => {
+  const a = plainSetup({ source: fakeSource(LATIN_SOURCE) });
+  const long = 'a'.repeat(201);
+  a.h.input.sendText(long);
+  await tick();
+  assert.deepEqual(a.wire(), ['text:' + long]);
+  const b = plainSetup({ source: fakeSource(LATIN_SOURCE), latched: true });
+  b.h.input.sendText('quit');
+  await tick();
+  assert.deepEqual(b.wire(), ['text:quit']);
+});
+
+test('releaseAll during a held soft-keyboard key lifts it once', async () => {
+  let release;
+  const { h, wire } = plainSetup({ source: fakeSource(LATIN_SOURCE), sleep: () => new Promise((r) => (release = r)) });
+  h.input.sendText('1');
+  await tick();
+  assert.deepEqual(wire(), ['down:Digit1']);
+  h.input.releaseAll();
+  release();
+  await tick();
+  assert.deepEqual(wire(), ['down:Digit1', 'up:Digit1']);
 });
 
 // --- Game mode layout --------------------------------------------------------

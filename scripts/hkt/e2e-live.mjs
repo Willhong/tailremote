@@ -898,8 +898,18 @@ await sleep(120);
 await page.keyboard.type('ab', { delay: 60 });
 await sleep(150);
 await shot('4-live');
-const liveText = (await frames()).filter((f) => f.type === 'text').map((f) => f.text);
-check('live: next syllable and Latin letters go one by one', liveText.join('|') === '글|a|b', liveText.join('|'));
+const liveFrames = await frames();
+const liveText = liveFrames.filter((f) => f.type === 'text').map((f) => f.text);
+const liveKeys = keyFrames(liveFrames).map((k) => k.a + ':' + k.c);
+// A Mac with its Korean source on gets letters as text (no source switch).
+const lettersAsText = hostPlatform === 'macos' && /korean/i.test(fakeSource || '');
+check('live: next syllable, then Latin letters as key presses', lettersAsText
+  ? liveText.join('|') === '글|a|b'
+  : liveText.join('|') === '글' && liveKeys.join(' ') === 'down:KeyA up:KeyA down:KeyB up:KeyB', `${liveText.join('|')} ${liveKeys.join(' ')}`);
+await page.keyboard.type('7');
+await sleep(200);
+const digit = keyFrames(await frames());
+check('live: a digit is a key held like a game-mode button', digit.map((k) => k.a + ':' + k.c).join(' ') === 'down:Digit7 up:Digit7' && digit[1].t - digit[0].t >= 55, JSON.stringify(digit));
 await page.keyboard.press('Backspace');
 await sleep(150);
 await page.keyboard.press('Enter');
@@ -915,9 +925,13 @@ const sentBeforeSend = (await frames()).length;
 check('sentence: typing sends nothing until Send', sentBeforeSend === 0, `${sentBeforeSend} frames`);
 await shot('4-sentence');
 await page.tap('#hktComposer .hktComposerSend');
-await sleep(200);
-const sentence = (await frames()).filter((f) => f.type === 'text').map((f) => f.text);
-check('sentence assembles jamo and sends once', sentence.join('|') === '한글 abc', sentence.join('|'));
+await sleep(400);
+const sentenceFrames = await frames();
+const sentence = sentenceFrames.filter((f) => f.type === 'text').map((f) => f.text);
+const sentenceKeys = keyFrames(sentenceFrames).filter((k) => k.a === 'down').map((k) => k.c);
+check('sentence assembles jamo, then presses the rest as keys', lettersAsText
+  ? sentence.join('') === '한글 abc'
+  : sentence.join('|') === '한글' && sentenceKeys.join(' ') === 'Space KeyA KeyB KeyC', `${sentence.join('|')} ${sentenceKeys.join(' ')}`);
 
 log('[5/8] settings: game Hangul paste (auto, then always)');
 const frontApp = await page.evaluate(() => fetch('/hkt/front').then((r) => (r.ok ? r.json() : { app: null })).then((d) => d.app));
@@ -955,7 +969,8 @@ if (sourceSupported) {
   check('keys: no clipboard or text events', keysFrames.every((f) => f.type !== 'text') && clipboardPosts.length === 0, JSON.stringify(keysFrames.filter((f) => f.type === 'text')));
 } else {
   const typed = keysFrames.filter((f) => f.type === 'text').map((f) => f.text).join('|');
-  check('keys: link without input source switching sends text as is', typed === '한글 Ab', typed);
+  const downs = keyFrames(keysFrames).filter((k) => k.a === 'down').map((k) => k.c).join(' ');
+  check('keys: link without input source switching sends Hangul as text, the rest as keys', typed === '한글' && downs === 'Space ShiftLeft KeyA KeyB', `${typed} ${downs}`);
 }
 const postsBefore = clipboardPosts.length;
 await page.evaluate(() => document.getElementById('hktControlsButton').click());
@@ -975,9 +990,10 @@ await sleep(1200);
 const pasteFrames = await frames();
 const pasteKeys = keyFrames(pasteFrames).map((k) => k.a + ':' + k.c);
 check('always: Hangul goes to remote clipboard', clipboardPosts.length === postsBefore + 1 && clipboardPosts.at(-1).text === '안녕', JSON.stringify(clipboardPosts));
-check(`then the paste chord for a ${hostPlatform} host`, pasteKeys.join(' ') === `down:${pasteMod} down:KeyV up:KeyV up:${pasteMod}`, pasteKeys.join(' '));
-const rest = pasteFrames.filter((f) => f.type === 'text').map((f) => f.text);
-check('non-Hangul part is typed after the paste', rest.join('|') === ' hi', rest.join('|'));
+check(`then the paste chord for a ${hostPlatform} host`, pasteKeys.slice(0, 4).join(' ') === `down:${pasteMod} down:KeyV up:KeyV up:${pasteMod}`, pasteKeys.join(' '));
+const rest = pasteFrames.filter((f) => f.type === 'text').map((f) => f.text).join('');
+const restKeys = pasteKeys.slice(4).filter((k) => k.startsWith('down:')).join(' ');
+check('non-Hangul part is typed after the paste', rest === ' hi' || (!rest && restKeys === 'down:Space down:KeyH down:KeyI') || (rest === 'hi' && restKeys === 'down:Space'), `${rest} ${restKeys}`);
 
 log('[6/8] view-only blocks input');
 await page.evaluate(() => {
