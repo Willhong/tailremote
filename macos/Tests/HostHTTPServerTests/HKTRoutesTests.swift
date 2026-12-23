@@ -208,6 +208,7 @@ final class HKTRoutesTests: XCTestCase {
         let res = try request("/hkt/input-source")
         XCTAssertEqual(res.status, 200)
         XCTAssertEqual(res.json["id"] as? String, "com.apple.keylayout.ABC")
+        XCTAssertEqual(res.json["keyText"] as? Bool, true)
         platform.inputSource = ""
         XCTAssertEqual(try request("/hkt/input-source").status, 500)
     }

@@ -563,10 +563,15 @@ export function keySegments(text) {
 export function createInputSourceClient({ fetchImpl } = {}) {
   const doFetch = fetchImpl || ((...args) => fetch(...args));
   return {
+    // The host can type a given character with a real key press whatever its
+    // input source is (macOS fork app). Known after the first get().
+    keyText: false,
     async get() {
       const res = await doFetch('/hkt/input-source', { cache: 'no-store' });
       if (!res.ok) throw new Error('input source ' + res.status);
-      return String((await res.json()).id || '');
+      const data = await res.json();
+      this.keyText = data.keyText === true;
+      return String(data.id || '');
     },
     async select(id) {
       const res = await doFetch('/hkt/input-source', {
@@ -639,7 +644,7 @@ export function createKeyTyper({ input, source, canReadSource = () => true, canS
     // once per frame sees it. Longer text is typed quickly.
     const hold = segments.length === 1 && segments[0].keys.length === 1 ? holdMs : 0;
     return input.sequence(async ({ tap, down, up, text: sendRaw, alive }) => {
-      const needsSource = segments.some((s) => s.kind === 'ko' || s.kind === 'latin');
+      const needsSource = !(plain && source.keyText) && segments.some((s) => s.kind === 'ko' || s.kind === 'latin');
       if (needsSource && session.original === null && !(plain && !canReadSource())) {
         try {
           session.original = await source.get();
@@ -658,9 +663,12 @@ export function createKeyTyper({ input, source, canReadSource = () => true, canS
           sendRaw(segment.text);
           continue;
         }
+        // Plain segments have one key per character.
+        const chars = plain && source.keyText ? [...segment.text] : [];
         if (plain && segment.kind === 'latin') {
-          // Letters pressed while Hangul is on would come out as Hangul.
-          if (isKoreanSource(session.currentId) && !(canSwitchForPlain() && (await use(latinId())))) {
+          // Letters pressed while Hangul is on would come out as Hangul,
+          // unless the key press carries its character.
+          if (!source.keyText && isKoreanSource(session.currentId) && !(canSwitchForPlain() && (await use(latinId())))) {
             sendRaw(segment.text);
             continue;
           }
@@ -669,15 +677,16 @@ export function createKeyTyper({ input, source, canReadSource = () => true, canS
           sendRaw(segment.text);
           continue;
         }
-        for (const [code, shift] of segment.keys) {
+        for (const [i, [code, shift]] of segment.keys.entries()) {
+          const char = chars[i] > ' ' ? chars[i] : '';
           if (hold) {
             if (!alive()) break;
             if (shift) down('ShiftLeft');
-            down(code);
+            down(code, char);
             await wait(hold);
-            up(code);
+            up(code, char);
             if (shift) up('ShiftLeft');
-          } else if (!tap(code, shift)) break;
+          } else if (!tap(code, shift, char)) break;
           if (keyGapMs) await wait(keyGapMs);
         }
         if (segment.kind !== 'any') session.composing = segment.kind === 'ko';
@@ -1624,8 +1633,9 @@ export function installHktExtras({ input, getHost, touchViewer, toolbar, restore
     input,
     source: sourceClient,
     canReadSource: () => keys.supported !== false,
-    // On a Mac each switch takes the focus for a moment, which would close
-    // Spotlight or an open menu. Letters go as text there while Hangul is on.
+    // The macOS fork app types the character itself (keyText). On a Mac behind
+    // the side door each switch takes the focus for a moment, which would close
+    // Spotlight or an open menu, so letters go as text while Hangul is on.
     canSwitchForPlain: () => getHost?.()?.platform !== 'macos',
     onUnsupported: () => (keys.supported = false),
   });

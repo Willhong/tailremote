@@ -271,7 +271,8 @@ final class PlatformInputSession: NSObject {
                 code: code,
                 down: action == "down",
                 modifiers: message["modifiers"] as? Int ?? 0,
-                isRepeat: message["repeat"] as? Bool == true
+                isRepeat: message["repeat"] as? Bool == true,
+                char: message["char"] as? String
             )
 
         case "text":
@@ -462,7 +463,10 @@ final class PlatformInputSession: NSObject {
         return event
     }
 
-    private func postKey(code: String, down: Bool, modifiers: Int, isRepeat: Bool) {
+    /// HKT fork: `char` makes the key type that character under any input source
+    /// (a Korean source would turn KeyA into ㅁ). The key code stays real, so
+    /// games that read keys see it too.
+    private func postKey(code: String, down: Bool, modifiers: Int, isRepeat: Bool, char: String? = nil) {
         guard let key = Self.keyCodes[code],
               let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down) else { return }
         if down {
@@ -480,6 +484,10 @@ final class PlatformInputSession: NSObject {
         }
         event.flags = eventFlags
         if isRepeat { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
+        if let char, char.count == 1 {
+            let units = Array(char.utf16)
+            event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+        }
         postEvent(event)
     }
 

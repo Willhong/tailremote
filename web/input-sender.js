@@ -424,6 +424,7 @@ export function inputSender(channel, mouseChannel) {
       sendButton(event);
     } else if (
       event.type === 'key' &&
+      !event.char && // HKT fork: the binary frame has no room for a character
       (event.action === 'down' || event.action === 'up') &&
       typeof event.code === 'string' &&
       event.code.length > 0 &&

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInputHarness } from './input-harness.mjs';
+import { inputSender } from '../web/input-sender.js';
 import { HeldKeys, joinJamo, splitHangulRuns, createTextRouter, changeSince, LiveTyper, hangulKeys, keySegments, createKeyTyper, KOREAN_SOURCE, LATIN_SOURCE, keyLabel, normalizeGameKeys, createLayoutSync, DEFAULT_GAME_KEYS, MAX_GAME_KEYS, pickDisplay, windowFraction, zoomForRect, cropInset, normalizePadMap, padInputLabel, readPadInputs, createPadDriver, DEFAULT_PAD_MAP, stickVector, scrollVector, createWheelPacer, moveGameKey, createUndoStack, normalizeGamePos, PAD_CROSS, snapPlacement, GAME_KEY_GROUPS, MAX_MACROS, normalizeMacro, normalizeMacros, nextId, macroLabel, comboDuration, runCombo, normalizeProfiles, isMacroId } from '../web/hkt-extras.js';
 
 test('joinJamo assembles loose compatibility jamo and keeps other text', () => {
@@ -483,6 +484,35 @@ test('letters while the remote is in Hangul: switched off and back, or sent as t
   b.timers.fire();
   await tick();
   assert.deepEqual(mac.log, ['get']);
+});
+
+test('a host with keyText gets real keys that carry their character, no source switch', async () => {
+  const source = Object.assign(fakeSource(KOREAN_SOURCE), { keyText: true });
+  const { h, wire } = plainSetup({ source, canSwitchForPlain: () => false });
+  h.input.sendText('a');
+  h.input.sendText('B `');
+  h.input.sendText('한');
+  await tick();
+  assert.deepEqual(h.sent.filter((e) => e.type === 'key' && e.action === 'down').map((e) => [e.code, e.char, e.modifiers]), [
+    ['KeyA', 'a', 0], ['ShiftLeft', undefined, 1], ['KeyB', 'B', 1], ['Space', undefined, 0], ['Backquote', '`', 0],
+  ]);
+  assert.equal(wire().at(-1), 'text:한');
+  assert.deepEqual(source.log, []);
+  // A held Alt makes it a shortcut: plain key.
+  h.sent.length = 0;
+  h.input.keyDown('AltLeft');
+  h.input.sendText('a');
+  await tick();
+  assert.ok(h.sent.some((e) => e.code === 'KeyA') && h.sent.every((e) => !e.char));
+});
+
+test('a key with a character goes as JSON; other keys stay binary', () => {
+  const frames = [];
+  const channel = { readyState: 'open', bufferedAmount: 0, addEventListener() {}, send: (d) => frames.push(typeof d === 'string' ? JSON.parse(d) : 'binary') };
+  const send = inputSender(channel, null);
+  send({ type: 'key', action: 'down', code: 'KeyA', modifiers: 0, repeat: false });
+  send({ type: 'key', action: 'down', code: 'KeyA', modifiers: 0, repeat: false, char: 'a' });
+  assert.deepEqual(frames, ['binary', { type: 'key', action: 'down', code: 'KeyA', modifiers: 0, repeat: false, char: 'a' }]);
 });
 
 test('letters are still keys when the host cannot tell its input source', async () => {

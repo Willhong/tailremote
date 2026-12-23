@@ -6,7 +6,7 @@
 //   GET  /hkt/front                {app}: frontmost app name
 //   GET  /hkt/windows              {displays, windows} in global display points
 //   POST /hkt/windows/focus        {pid, id}: own origin only
-//   GET  /hkt/input-source         {id}: current keyboard input source
+//   GET  /hkt/input-source         {id, keyText}: current keyboard input source
 //   POST /hkt/input-source         {id}: own origin only
 //   GET/PUT/OPTIONS /hkt/game-layout
 //                                  shared game-mode layout; pages from this
@@ -135,7 +135,8 @@ actor HKTRoutes {
             return json(["result": result])
         case "/hkt/input-source" where method == "GET":
             let id = await platform.currentInputSource()
-            return json(["id": id], status: id.isEmpty ? 500 : 200)
+            // keyText: a "key" message may carry "char" (PlatformInput.postKey).
+            return json(["id": id, "keyText": true], status: id.isEmpty ? 500 : 200)
         case "/hkt/input-source" where method == "POST":
             // A state change: accept only this host's own pages.
             guard req.origin == req.ownOrigin else { return json(["error": "origin"], status: 403) }

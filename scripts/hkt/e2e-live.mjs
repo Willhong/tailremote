@@ -108,11 +108,13 @@ await page.route('**/api/clipboard', async (route) => {
 // keeps its input source. Support is taken from the real GET.
 const sourceSelects = [];
 let sourceSupported = null;
+let keyText = false;
 let fakeSource = 'com.apple.keylayout.ABC';
 await page.route('**/hkt/input-source', async (route) => {
   if (sourceSupported === null) {
     const real = await route.fetch({ method: 'GET', headers: {} }).catch(() => null);
     sourceSupported = Boolean(real && real.ok());
+    if (sourceSupported) keyText = (await real.json()).keyText === true;
   }
   if (!sourceSupported) return route.fulfill({ status: 404, body: 'not found' });
   if (route.request().method() === 'POST') {
@@ -121,7 +123,7 @@ await page.route('**/hkt/input-source', async (route) => {
     fakeSource = id;
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
   }
-  return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: fakeSource }) });
+  return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: fakeSource, keyText }) });
 });
 const cdp = await context.newCDPSession(page);
 const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
@@ -135,7 +137,7 @@ const center = (sel) => page.evaluate((s) => {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }, sel);
 const frames = () => page.evaluate(() => window.__hkt.splice(0));
-const keyFrames = (fs) => fs.filter((f) => f.code || f.type === 'key').map((f) => ({ a: f.action, c: f.code, m: f.mods, t: Math.round(f.t) }));
+const keyFrames = (fs) => fs.filter((f) => f.code || f.type === 'key').map((f) => ({ a: f.action, c: f.code, m: f.mods ?? f.modifiers, t: Math.round(f.t) }));
 const shot = (name) => page.screenshot({ path: `${out}/hkt-${name}.png` });
 
 log('[1/8] open viewer', url);
@@ -901,8 +903,8 @@ await shot('4-live');
 const liveFrames = await frames();
 const liveText = liveFrames.filter((f) => f.type === 'text').map((f) => f.text);
 const liveKeys = keyFrames(liveFrames).map((k) => k.a + ':' + k.c);
-// A Mac with its Korean source on gets letters as text (no source switch).
-const lettersAsText = hostPlatform === 'macos' && /korean/i.test(fakeSource || '');
+// A Mac without keyText gets letters as text while its Korean source is on.
+const lettersAsText = !keyText && hostPlatform === 'macos' && /korean/i.test(fakeSource || '');
 check('live: next syllable, then Latin letters as key presses', lettersAsText
   ? liveText.join('|') === '글|a|b'
   : liveText.join('|') === '글' && liveKeys.join(' ') === 'down:KeyA up:KeyA down:KeyB up:KeyB', `${liveText.join('|')} ${liveKeys.join(' ')}`);

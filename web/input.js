@@ -172,7 +172,11 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     for (const code of wireHeld) mask |= modifierBits[code] || 0;
     return mask;
   }
-  function emitKey(action, code, flags = 0, repeat = false) {
+  // HKT fork: `char` names the character a key press should type whatever the
+  // remote input source is (hosts that answer keyText only). A chord with
+  // Ctrl, Alt or ⌘ is a shortcut, so it never carries one.
+  const withChar = (event, char) => (char && !(event.modifiers & 0x0e) ? { ...event, char } : event);
+  function emitKey(action, code, flags = 0, repeat = false, char = '') {
     if (!code || code === 'Unidentified') return false;
     const bit = modifierBits[code] || 0;
     const caps = flags & 16;
@@ -180,7 +184,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       if (!wireHeld.has(code)) return false;
       wireHeld.delete(code);
       const outMods = wireModMask() | caps;
-      const ok = transmit({ type: 'key', action: 'up', code, modifiers: outMods, repeat: false });
+      const ok = transmit(withChar({ type: 'key', action: 'up', code, modifiers: outMods, repeat: false }, char));
       if (ok === false) {
         wireHeld.clear();
         return false;
@@ -188,7 +192,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       return true;
     }
     const outMods = (bit ? (wireModMask() | bit) : (wireModMask() | (flags & 0x0f))) | caps;
-    const ok = transmit({ type: 'key', action: 'down', code, modifiers: outMods, repeat: Boolean(repeat) });
+    const ok = transmit(withChar({ type: 'key', action: 'down', code, modifiers: outMods, repeat: Boolean(repeat) }, char));
     if (ok === false) {
       wireHeld.clear();
       return false;
@@ -694,11 +698,11 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       const alive = () => generation === inputGeneration && !isViewOnly?.();
       const api = {
         alive,
-        tap(code, shift = false) {
+        tap(code, shift = false, char = '') {
           if (!alive()) return false;
           if (shift) emitKey('down', 'ShiftLeft', 0);
-          emitKey('down', code, shift ? 1 : 0);
-          emitKey('up', code, 0);
+          emitKey('down', code, shift ? 1 : 0, false, char);
+          emitKey('up', code, 0, false, char);
           if (shift) emitKey('up', 'ShiftLeft', 0);
           return true;
         },
@@ -708,13 +712,13 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
         },
         // HKT fork: key combos hold each key for a while, so a game polling
         // once per frame sees it. up() always goes out so nothing stays down.
-        down(code) {
+        down(code, char = '') {
           if (!alive()) return false;
-          emitKey('down', code, 0);
+          emitKey('down', code, 0, false, char);
           return true;
         },
-        up(code) {
-          emitKey('up', code, 0);
+        up(code, char = '') {
+          emitKey('up', code, 0, false, char);
           return true;
         },
       };

@@ -231,6 +231,27 @@ final class BinaryInputTests: XCTestCase {
     }
 
     @MainActor
+    func testKeyWithCharTypesThatCharacterOnTheRealKey() throws {
+        var posted: [CGEvent] = []
+        let session = PlatformInputSession(bounds: CGRect(x: 0, y: 0, width: 100, height: 100)) { posted.append($0) }
+        func text(_ event: CGEvent) -> String {
+            var length = 0
+            var units = [UniChar](repeating: 0, count: 8)
+            event.keyboardGetUnicodeString(maxStringLength: 8, actualStringLength: &length, unicodeString: &units)
+            return String(utf16CodeUnits: units, count: length)
+        }
+        for (action, char) in [("down", "B"), ("up", "B"), ("down", "xy")] {
+            session.handleDirect(try JSONSerialization.data(withJSONObject:
+                ["type": "key", "action": action, "code": "KeyB", "modifiers": 1, "repeat": false, "char": char]))
+        }
+        XCTAssertEqual(posted.map { $0.getIntegerValueField(.keyboardEventKeycode) }, [11, 11, 11])
+        XCTAssertEqual(posted.map(\.type), [.keyDown, .keyUp, .keyDown])
+        XCTAssertEqual(text(posted[0]), "B")
+        XCTAssertTrue(posted[0].flags.contains(.maskShift))
+        XCTAssertNotEqual(text(posted[2]), "xy")
+    }
+
+    @MainActor
     func testBinaryWheelAppliesCoordinates() {
         var posted: [CGEvent] = []
         let session = PlatformInputSession(bounds: CGRect(x: 100, y: 200, width: 1001, height: 501)) {
