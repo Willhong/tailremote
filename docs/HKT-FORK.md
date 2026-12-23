@@ -1,6 +1,6 @@
 # HKT fork
 
-This fork of [LewisOrton/tailremote](https://github.com/LewisOrton/tailremote) adds controls from the LAN Viewer at vnc.hktlabs.com to the TailRemote web viewer. The web viewer changes; the hosts (macOS, Windows, Linux) are the upstream ones, except that the Windows host can be built from the fork with its own update manifest (below).
+This fork of [LewisOrton/tailremote](https://github.com/LewisOrton/tailremote) adds controls from the former LAN Viewer to the TailRemote web viewer. https://vnc.hktlabs.com (LAN Viewer until 2026-12-23) is now a page that links to each host on `:7443`; its source is `deploy/vnc-hub` in the fleet repository. The web viewer changes; the hosts (macOS, Windows, Linux) are the upstream ones, except that the Windows host can be built from the fork with its own update manifest (below).
 
 ## What the fork adds
 
